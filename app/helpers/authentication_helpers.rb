@@ -1,4 +1,5 @@
 require 'onelogin/ruby-saml'
+require 'uri'
 
 #
 # The AuthenticationHelpers include functions to check if the user
@@ -53,6 +54,19 @@ module AuthenticationHelpers
   # Public functions
   #
   module_function
+
+  #
+  # The front-end URL that finishes a single sign-on. The one-time token goes
+  # after the #, not in the query string: browsers don't send the part after
+  # the # to the web server, so it stays out of proxy and server access logs,
+  # and out of the Referer header sent to other sites. The web app reads it,
+  # removes it from the address bar, then sends it to POST /api/auth in the
+  # request body.
+  #
+  def frontend_sign_in_url(host:, auth_token:, username:)
+    fragment = URI.encode_www_form(authToken: auth_token, username: username)
+    "#{host.to_s.delete_suffix('/')}/sign_in##{fragment}"
+  end
 
   def authenticated_via_refresh_token?
     auth_param = cookies['refresh_token']
