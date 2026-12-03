@@ -314,7 +314,6 @@ module FileHelper
     logger.info("#{reason} #{details.to_json}")
   end
 
-
   def sanitized_path(*paths)
     safe_paths = paths.map do |path_name|
       path_name.strip.tap do |name|
