@@ -43,6 +43,11 @@ module Submission
 
       task = project.task_for_task_definition(task_definition)
 
+      # Prevent students from uploading new work to closed tasks.
+      if task.task_submission_closed? && !authorise?(current_user, project, :assess)
+        error!({ error: 'This task is closed for new submissions.' }, 403)
+      end
+
       # Check if user is allowed to submit
       if !authorise?(current_user, project, :assess) && (opening_error = task.submission_not_open_error)
         error!({ error: opening_error }, 403)

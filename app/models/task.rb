@@ -1247,24 +1247,31 @@ class Task < ApplicationRecord
   def add_comment_with_attachment(user, tempfile, reply_to_id = nil)
     ensured_group_submission if group_task? && group
 
-    comment = TaskComment.create
+    comment = TaskComment.new
     comment.task = self
     comment.user = user
     comment.reply_to_id = reply_to_id
-    if FileHelper.accept_file(tempfile, "comment attachment audio test", "audio")[:accepted]
-      comment.content_type = :audio
-    elsif FileHelper.accept_file(tempfile, "comment attachment image test", "image")[:accepted]
-      comment.content_type = :image
-    elsif FileHelper.accept_file(tempfile, "comment attachment pdf", "document")[:accepted]
-      comment.content_type = :pdf
-    else
-      raise "Unknown comment attachment type"
-    end
+    validation = FileHelper.accept_file(tempfile, 'comment attachment', 'comment_attachment')
+    raise "Invalid comment attachment: #{validation[:msg]}" unless validation[:accepted]
+
+    category = validation[:category]
+    raise "Unsupported comment attachment category: #{category}" unless %w[audio image pdf document].include?(category)
+
+    comment.content_type = category
 
     comment.recipient = user == project.student ? project.tutor_for(task_definition) : project.student
-    raise "Error attaching uploaded file." unless comment.add_attachment(tempfile)
+    TaskComment.transaction do
+      comment.save!
 
-    comment.save!
+      begin
+        raise "Error attaching uploaded file." unless comment.add_attachment(tempfile)
+      rescue StandardError
+        # Remove any partially saved attachment before rolling back.
+        FileUtils.rm_f(comment.attachment_path) if comment.attachment_extension.present?
+        raise
+      end
+    end
+
     comment
   end
 

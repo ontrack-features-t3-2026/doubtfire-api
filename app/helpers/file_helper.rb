@@ -14,17 +14,35 @@ module FileHelper
   extend TimeoutHelper
   extend MimeCheckHelpers
 
+  ACCEPTED_FILE_KINDS = %w[image code document word_document zip archive audio comment_attachment video csv].freeze
+
   ZIP_NESTED_ARCHIVE_EXTENSIONS = %w[
     .7z .bz2 .ear .gz .jar .rar .tar .tar.bz2 .tar.gz .tar.xz .tbz .tbz2 .tgz .txz .war .xz .zip
   ].freeze
   WORD_DOCUMENT_EXTENSION = '.docx'
   WORD_DOCUMENT_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  DOCX_MAIN_DOCUMENT_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'
+  OOXML_CONTENT_TYPES_NAMESPACE = 'http://schemas.openxmlformats.org/package/2006/content-types'
   COMPOUND_FILE_SIGNATURE = "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1".b.freeze
   WORD_DOCUMENT_ENCRYPTION_STREAM_NAMES = %w[EncryptedPackage EncryptionInfo].map do |name|
     name.encode(Encoding::UTF_16LE).b.freeze
   end.freeze
 
   class DocumentConversionError < StandardError; end
+
+  def safe_upload_filename(file_upload, fallback: 'attachment')
+    raw_name = file_upload['filename'] || file_upload[:filename] || fallback
+    utf8_name = raw_name.to_s.encode('UTF-8', invalid: :replace, undef: :replace, replace: '_')
+    basename = utf8_name.tr('\\', '/').split('/').last.to_s
+    basename = basename.gsub(/[[:cntrl:]]/, '').strip
+    basename = fallback if basename.blank? || %w[. ..].include?(basename)
+
+    return basename if basename.length <= 255
+
+    extension = File.extname(basename)
+    stem_length = [255 - extension.length, 1].max
+    "#{File.basename(basename, extension)[0, stem_length]}#{extension}"
+  end
 
   def known_extension?(extn)
     allow_extensions = %w(pdf ps docx csv xls xlsx pas cpp c cs csv h hpp java py js html coffee scss yaml yml xml json ts r rb rmd rnw rhtml rpres tex vb sql txt md jack hack asm hdl tst out cmp vm sh bat dat ipynb css png bmp tiff tif jpeg jpg gif zip gz tgz tar wav ogg mp3 mp4 webm aac pcm aiff flac wma alac pml vue)
@@ -38,6 +56,8 @@ module FileHelper
   # - file is passed the file uploaded to Doubtfire (a hash with all relevant data about the file)
   #
   def accept_file(file, name, kind)
+    return CommentAttachmentPolicy.validate(file) if kind == 'comment_attachment'
+
     word_document = kind == 'document' && word_document?(file[:filename] || file['tempfile'].path)
 
     case kind
@@ -282,6 +302,19 @@ module FileHelper
   # Sanitize the passed in paths, and ensure each part is valid
   # Will kill things like ../ etc or spaces in paths
   #
+  def log_file_rejection(reason, kind, file, **details)
+    extension = lambda do |value|
+      suffix = File.extname(value.to_s).downcase
+      suffix.match?(/\A\.[a-z0-9]{1,12}\z/) ? suffix : '[none or invalid]'
+    end
+    safe_kind = ACCEPTED_FILE_KINDS.include?(kind) ? kind : 'unknown'
+    details = details.merge(kind: safe_kind,
+                            uploaded_extension: extension.call(file['filename'] || file[:filename]),
+                            temporary_extension: extension.call(file['tempfile'].path))
+    logger.info("#{reason} #{details.to_json}")
+  end
+
+
   def sanitized_path(*paths)
     safe_paths = paths.map do |path_name|
       path_name.strip.tap do |name|
@@ -732,6 +765,102 @@ module FileHelper
     rescue StandardError => e
       { valid: false, msg: e.message }
     end
+  end
+
+  # A DOCX file is an OOXML zip package. libmagic can identify an arbitrary zip
+  # as a Word document from its filename or a small subset of entries, so check
+  # the package itself before accepting it as a comment attachment.
+  def validate_docx(path, format: 'docx', max_file_size: nil)
+    main_part = format == 'xlsx' ? 'xl/workbook.xml' : 'word/document.xml'
+    required_entries = [
+      '[Content_Types].xml',
+      '_rels/.rels',
+      main_part
+    ].freeze
+    max_file_size ||= Doubtfire::Application.config.max_file_size.to_i
+    max_file_size = 10_000_000 if max_file_size <= 0
+    max_uncompressed_size = max_file_size * zip_uncompressed_size_multiplier
+
+    return { valid: false, msg: "Word document exceeds the #{max_file_size / 1_000_000}MB file limit." } if File.size(path) > max_file_size
+
+    stats = { entries: 0, total_uncompressed_size: 0 }
+    entry_names = []
+    content_types = nil
+    main_xml = nil
+
+    Zip::File.open(path) do |zip_file|
+      zip_file.each do |entry|
+        raise 'Encrypted Word document entries are not supported.' if entry.respond_to?(:encrypted?) && entry.encrypted?
+        raise 'Word document contains an unsupported link entry.' if entry.respond_to?(:ftype) && entry.ftype == :symlink
+        safe_entry_name = entry.directory? ? entry.name.sub(%r{/+\z}, '') : entry.name
+        raise 'Word document contains a file with an unsafe path.' unless zip_path_safe?(safe_entry_name)
+        next if entry.directory?
+
+        validate_zip_upload_entry!(entry.name, entry.size, stats, max_file_size, max_uncompressed_size)
+        raise 'Office document contains unsupported active or embedded content.' if entry.name.match?(%r{(?:vba|activex|embeddings|macrosheets|dialogsheets|externallinks|connections|querytables)|\.bin$}i)
+        raise 'Office document contains duplicate entries.' if entry_names.include?(entry.name)
+        entry_names << entry.name
+        content_types = entry.get_input_stream.read(1_000_000) if entry.name == '[Content_Types].xml'
+        main_xml = entry.get_input_stream.read(5_000_000) if entry.name == main_part
+        next unless entry.name.end_with?('.rels')
+
+        relationships = Nokogiri::XML(entry.get_input_stream.read(1_000_000)) { |config| config.strict.nonet }
+        raise 'Office document contains unsafe XML declarations.' if relationships.internal_subset
+        relationships.xpath('//*[local-name()="Relationship"]').each do |relationship|
+          next unless relationship['TargetMode'].to_s.casecmp?('External')
+          # Ordinary hyperlinks do not fetch content automatically; external
+          # templates, workbooks, images and objects are not accepted.
+          raise 'Office document contains external content.' unless relationship['Type'].to_s.end_with?('/hyperlink')
+        end
+      end
+    end
+
+    missing_entries = required_entries - entry_names
+    unless missing_entries.empty?
+      return { valid: false, msg: "Word document package is missing #{missing_entries.join(', ')}." }
+    end
+
+    unless docx_main_document_declared?(content_types, format: format)
+      return { valid: false, msg: 'Word document package has an invalid main document content type.' }
+    end
+
+    main_document = Nokogiri::XML(main_xml) { |config| config.strict.nonet }
+    expected_root = format == 'xlsx' ? 'workbook' : 'document'
+    expected_namespace = format == 'xlsx' ? 'http://schemas.openxmlformats.org/spreadsheetml/2006/main' : 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    unless main_document.root&.name == expected_root && main_document.root&.namespace&.href == expected_namespace && main_document.internal_subset.nil?
+      return { valid: false, msg: 'Office document contains an invalid main XML part.' }
+    end
+
+    compressed_size = [File.size(path), 1].max
+    if stats[:total_uncompressed_size] / compressed_size > zip_compression_ratio_limit
+      return { valid: false, msg: "Word document compression ratio is too high. Limit is #{zip_compression_ratio_limit}:1." }
+    end
+
+    { valid: true, msg: 'success' }
+  rescue Zip::Error, EOFError
+    { valid: false, msg: 'Word document is corrupted or is not a valid OOXML package.' }
+  rescue StandardError => e
+    { valid: false, msg: e.message }
+  end
+
+  # The main part must be declared by the Override for /word/document.xml.
+  # Matching the type as a substring would also accept it inside a comment or
+  # on some other part.
+  def docx_main_document_declared?(content_types, format: 'docx')
+    return false if content_types.blank?
+
+    document = Nokogiri::XML(content_types) { |config| config.strict.nonet }
+    return false if document.internal_subset || content_types.match?(/macroEnabled|vbaProject|activeX/i)
+
+    part = format == 'xlsx' ? '/xl/workbook.xml' : '/word/document.xml'
+    expected_type = format == 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml' : DOCX_MAIN_DOCUMENT_CONTENT_TYPE
+    override = document.at_xpath(
+      "/ct:Types/ct:Override[@PartName='#{part}']",
+      'ct' => OOXML_CONTENT_TYPES_NAMESPACE
+    )
+    override.present? && override['ContentType'] == expected_type
+  rescue Nokogiri::XML::SyntaxError
+    false
   end
 
   def zip_tree_add_path(tree, path)
@@ -1215,6 +1344,8 @@ module FileHelper
   module_function :compress_pdf
   module_function :qpdf
   module_function :move_files
+  module_function :log_file_rejection
+  module_function :safe_upload_filename
   module_function :validate_pdf
   module_function :zip_path_safe?
   module_function :zip_entry_limit
@@ -1225,6 +1356,8 @@ module FileHelper
   module_function :validate_zip_file
   module_function :validate_tar_file
   module_function :validate_zip_upload
+  module_function :validate_docx
+  module_function :docx_main_document_declared?
   module_function :zip_tree_add_path
   module_function :zip_tree_walk
   module_function :zip_file_tree
