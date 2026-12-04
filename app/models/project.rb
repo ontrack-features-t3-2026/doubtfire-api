@@ -757,6 +757,7 @@ class Project < ApplicationRecord
   def record_target_grade_change
     self.target_grade_changed_at = Time.current
   end
+
   def can_destroy?
     return true if tutorial_enrolments.count == 0
 

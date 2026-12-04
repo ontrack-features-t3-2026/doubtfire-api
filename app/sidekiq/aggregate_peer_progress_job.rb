@@ -8,13 +8,13 @@ class AggregatePeerProgressJob
   include LogHelper
   include ApplicationHelper
 
-sidekiq_options queue: 'parallel',
-                lock: :until_executed,
-                lock_args_method: lambda { |args|
-                  [args.first || 'all-active-units']
-                },
-                on_conflict: :reject,
-                retry: 3
+  sidekiq_options queue: 'parallel',
+                  lock: :until_executed,
+                  lock_args_method: lambda { |args|
+                    [args.first || 'all-active-units']
+                  },
+                  on_conflict: :reject,
+                  retry: 3
 
   def perform(unit_id = nil)
     return enqueue_active_units if unit_id.blank?
