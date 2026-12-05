@@ -42,6 +42,8 @@ module Entities
     expose :staff_managed_task
     expose :group_set_id, expose_nil: false
     expose :has_task_sheet?, as: :has_task_sheet
+    expose :task_sheet_updated_at, expose_nil: false
+    expose :task_sheet_update_note, expose_nil: false
     expose :has_task_resources?, as: :has_task_resources
     expose :has_task_assessment_resources?, as: :has_task_assessment_resources, if: ->(unit, options) { staff?(options[:my_role]) }
     expose :has_task_assessment_script?, as: :has_task_assessment_script, if: ->(unit, options) { staff?(options[:my_role]) }
