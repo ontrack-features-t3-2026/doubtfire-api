@@ -10,6 +10,7 @@ class QueueRoutingTest < ActiveSupport::TestCase
   ].freeze
 
   PARALLEL_JOBS = %w[
+    AggregatePeerProgressJob
     AggregateTaskCompletionStatsJob
     ArchiveOldUnitsJob
     ClearAccessTokensJob
