@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_09_231433) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_05_100000) do
   create_table "activity_types", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.string "name", null: false
     t.string "abbreviation", null: false
@@ -385,6 +385,29 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_09_231433) do
     t.index ["user_id"], name: "index_logins_on_user_id"
   end
 
+  create_table "marking_criteria", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.bigint "task_definition_id", null: false
+    t.string "title", null: false
+    t.string "description", limit: 1024
+    t.integer "position", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["task_definition_id"], name: "index_marking_criteria_on_task_definition_id"
+  end
+
+  create_table "marking_criterion_results", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.bigint "task_id", null: false
+    t.bigint "marking_criterion_id", null: false
+    t.integer "level", null: false
+    t.bigint "assessor_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["assessor_id"], name: "index_marking_criterion_results_on_assessor_id"
+    t.index ["marking_criterion_id"], name: "index_marking_criterion_results_on_marking_criterion_id"
+    t.index ["task_id", "marking_criterion_id"], name: "index_marking_criterion_results_on_task_and_criterion", unique: true
+    t.index ["task_id"], name: "index_marking_criterion_results_on_task_id"
+  end
+
   create_table "marking_sessions", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.bigint "unit_id", null: false
@@ -754,6 +777,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_09_231433) do
     t.boolean "requires_discussion", default: false, null: false
     t.boolean "staff_managed_task", default: false, null: false
     t.date "submission_opens_on"
+    t.boolean "marking_criteria_enabled", default: false, null: false
     t.index ["abbreviation", "unit_id"], name: "index_task_definitions_on_abbreviation_and_unit_id", unique: true
     t.index ["group_set_id"], name: "index_task_definitions_on_group_set_id"
     t.index ["name", "unit_id"], name: "index_task_definitions_on_name_and_unit_id", unique: true
