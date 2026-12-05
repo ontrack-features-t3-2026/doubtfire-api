@@ -71,6 +71,7 @@ class ApiRoot < Grape::API
   mount Submission::PortfolioEvidenceApi
   mount Submission::BatchTaskApi
   mount TaskCommentsApi
+  mount SubmissionAnnotationsApi
   mount TaskDefinitionsApi
   mount TasksApi
   mount Similarity::TaskSimilarityApi
@@ -135,6 +136,7 @@ class ApiRoot < Grape::API
   AuthenticationHelpers.add_auth_to TasksApi
   AuthenticationHelpers.add_auth_to Similarity::TaskSimilarityApi
   AuthenticationHelpers.add_auth_to TaskCommentsApi
+  AuthenticationHelpers.add_auth_to SubmissionAnnotationsApi
   AuthenticationHelpers.add_auth_to TaskDefinitionsApi
   AuthenticationHelpers.add_auth_to TeachingPeriodsAuthenticatedApi
   AuthenticationHelpers.add_auth_to StaffNotesApi
