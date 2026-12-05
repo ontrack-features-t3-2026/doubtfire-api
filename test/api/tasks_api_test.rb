@@ -11,6 +11,35 @@ class TasksApiTest < ActiveSupport::TestCase
     Rails.application
   end
 
+  def test_submission_upload_rejects_students_for_closed_tasks
+    unit = FactoryBot.create(:unit, student_count: 1, task_count: 1)
+    project = unit.active_projects.first
+    td = unit.task_definitions.first
+    td.update!(submission_opens_on: nil,
+               upload_requirements: [{ 'key' => 'file0', 'name' => 'Work', 'type' => 'code' }])
+
+    task = project.task_for_task_definition(td)
+    task.update!(task_status: TaskStatus.complete)
+    original_upload_time = task.file_uploaded_at
+    add_auth_header_for(user: project.student)
+
+    data = with_file('test_files/submissions/program.cs', 'application/json',
+                     { trigger: 'ready_for_feedback' })
+
+    assert_no_difference 'AcceptSubmissionJob.jobs.size' do
+      post "/api/projects/#{project.id}/task_def_id/#{td.id}/submission", data
+      assert_equal 403, last_response.status, last_response_body
+      assert_equal 'This task is closed for new submissions.', last_response_body['error']
+    end
+
+    assert_equal TaskStatus.complete, task.reload.task_status
+    if original_upload_time.nil?
+      assert_nil task.file_uploaded_at
+    else
+      assert_equal original_upload_time, task.file_uploaded_at
+    end
+  end
+
   def test_submission_upload_rejects_students_before_opening_without_approved_access
     unit = FactoryBot.create(:unit, student_count: 1, task_count: 1)
     project = unit.active_projects.first

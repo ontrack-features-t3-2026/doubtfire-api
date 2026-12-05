@@ -34,7 +34,7 @@ class CommentTest < ActiveSupport::TestCase
     assert_equal 200, last_response.status, last_response_body
     assert_equal 3, last_response_body.length, last_response_body.inspect
 
-    keys = %w[id comment has_attachment type is_new reply_to_id author recipient created_at recipient_read_time]
+    keys = %w[id comment has_attachment attachment_file_name attachment_mime_type attachment_byte_size type is_new reply_to_id author recipient created_at recipient_read_time]
     keys_test = %w[id comment reply_to_id]
 
     last_response_body.each do |resp|
@@ -50,7 +50,7 @@ class CommentTest < ActiveSupport::TestCase
     assert_equal 200, last_response.status, last_response_body
     assert_equal 3, last_response_body.length, last_response_body.inspect
 
-    keys = %w[id comment has_attachment type is_new reply_to_id author recipient created_at recipient_read_time]
+    keys = %w[id comment has_attachment attachment_file_name attachment_mime_type attachment_byte_size type is_new reply_to_id author recipient created_at recipient_read_time]
     keys_test = %w[id comment reply_to_id]
 
     last_response_body.each do |resp|
@@ -440,7 +440,7 @@ class CommentTest < ActiveSupport::TestCase
   end
 
   def test_student_post_image_comment
-    project = Project.first
+    project = FactoryBot.create(:project)
     user = project.student
     unit = project.unit
     task_definition = unit.task_definitions.first
@@ -467,7 +467,7 @@ class CommentTest < ActiveSupport::TestCase
   end
 
   def test_student_post_gif_comment
-    project = Project.first
+    project = FactoryBot.create(:project)
     user = project.student
     unit = project.unit
     task_definition = unit.task_definitions.first
@@ -495,7 +495,7 @@ class CommentTest < ActiveSupport::TestCase
   end
 
   def test_student_post_pdf_comment
-    project = Project.first
+    project = FactoryBot.create(:project)
     user = project.student
     unit = project.unit
     task_definition = unit.task_definitions.first
@@ -522,8 +522,153 @@ class CommentTest < ActiveSupport::TestCase
     new_comment.destroy
   end
 
+  def test_student_post_docx_comment
+    project = FactoryBot.create(:project)
+    user = project.student
+    task_definition = project.unit.task_definitions.first
+
+    add_auth_header_for(user: user)
+
+    comment_data = {
+      attachment: upload_file(
+        'test_files/TestWordDoc.docx',
+        FileHelper::WORD_DOCUMENT_MIME_TYPE
+      )
+    }
+
+    new_comment = nil
+
+    begin
+      post "/api/projects/#{project.id}/task_def_id/#{task_definition.id}/comments", comment_data
+
+      assert_equal 201, last_response.status, last_response.body
+
+      new_comment = TaskComment.last
+
+      assert_equal 'document', new_comment.content_type
+      assert_equal '.docx', new_comment.attachment_extension
+      assert_equal 'TestWordDoc.docx', new_comment.attachment_file_name
+      assert_equal FileHelper::WORD_DOCUMENT_MIME_TYPE, new_comment.attachment_content_type
+      assert_equal File.size('test_files/TestWordDoc.docx'), new_comment.attachment_byte_size
+      assert File.file?(new_comment.attachment_path)
+    ensure
+      new_comment&.destroy
+    end
+  end
+
+  def test_student_download_docx_comment
+    project = FactoryBot.create(:project)
+    user = project.student
+    task_definition = project.unit.task_definitions.first
+    url = "/api/projects/#{project.id}/task_def_id/#{task_definition.id}/comments"
+
+    add_auth_header_for(user: user)
+    new_comment = nil
+
+    begin
+      post url, {
+        attachment: upload_file(
+          'test_files/TestWordDoc.docx',
+          FileHelper::WORD_DOCUMENT_MIME_TYPE
+        )
+      }
+
+      assert_equal 201, last_response.status, last_response.body
+
+      task = project.task_for_task_definition(task_definition)
+      new_comment = task.comments.order(:id).last
+
+      get "#{url}/#{new_comment.id}", as_attachment: true
+
+      assert_equal 200, last_response.status, last_response.body
+      assert_includes last_response.headers['Content-Disposition'], 'TestWordDoc.docx'
+      assert_equal 'nosniff', last_response.headers['X-Content-Type-Options']
+      assert last_response.headers['Content-Type'].start_with?(FileHelper::WORD_DOCUMENT_MIME_TYPE)
+      assert_equal File.binread('test_files/TestWordDoc.docx'), last_response.body
+    ensure
+      new_comment&.destroy
+    end
+  end
+
+  def test_student_cannot_download_another_students_docx
+    campus = FactoryBot.create(:campus)
+    unit = FactoryBot.create(:unit, student_count: 2)
+
+    project_1 = FactoryBot.create(:project, unit: unit, campus: campus)
+    project_2 = FactoryBot.create(:project, unit: unit, campus: campus)
+
+    student_1 = project_1.student
+    student_2 = project_2.student
+    task_definition = unit.task_definitions.first
+
+    url = "/api/projects/#{project_1.id}/task_def_id/#{task_definition.id}/comments"
+
+    new_comment = nil
+
+    begin
+      add_auth_header_for(user: student_1)
+
+      post url, {
+        attachment: upload_file(
+          'test_files/TestWordDoc.docx',
+          FileHelper::WORD_DOCUMENT_MIME_TYPE
+        )
+      }
+
+      assert_equal 201, last_response.status, last_response.body
+
+      task = project_1.task_for_task_definition(task_definition)
+      new_comment = task.comments.order(:id).last
+
+      add_auth_header_for(user: student_2)
+
+      get "#{url}/#{new_comment.id}", as_attachment: true
+
+      assert_equal 403, last_response.status, last_response.body
+    ensure
+      new_comment&.destroy
+    end
+  end
+
+  def test_failed_docx_upload_rolls_back_comment
+    project = FactoryBot.create(:project)
+    task_definition = project.unit.task_definitions.first
+    task = project.task_for_task_definition(task_definition)
+    user = project.student
+
+    original_count = TaskComment.count
+    original_move = FileUtils.method(:mv)
+    saved_path = nil
+
+    Tempfile.create(['failed-docx-upload', '.docx']) do |tempfile|
+      FileUtils.cp('test_files/TestWordDoc.docx', tempfile.path)
+
+      upload = {
+        'filename' => 'TestWordDoc.docx',
+        'type' => FileHelper::WORD_DOCUMENT_MIME_TYPE,
+        'tempfile' => tempfile
+      }
+
+      failing_move = lambda do |source, destination, *args|
+        saved_path = destination
+        original_move.call(source, destination, *args)
+        raise IOError, 'Simulated failure after saving attachment'
+      end
+
+      FileUtils.stub(:mv, failing_move) do
+        assert_raises(IOError) do
+          task.add_comment_with_attachment(user, upload)
+        end
+      end
+    end
+
+    assert_equal original_count, TaskComment.count
+    refute_nil saved_path
+    refute File.exist?(saved_path), 'Failed upload must not leave a file'
+  end
+
   def test_comment_attachments_deleted
-    project = Project.first
+    project = FactoryBot.create(:project)
     user = project.student
     unit = project.unit
     task_definition = unit.task_definitions.first
@@ -550,7 +695,7 @@ class CommentTest < ActiveSupport::TestCase
   end
 
   def test_post_comment_empty_attachment
-    project = Project.first
+    project = FactoryBot.create(:project)
     user = project.student
     unit = project.unit
     task_definition = unit.task_definitions.first

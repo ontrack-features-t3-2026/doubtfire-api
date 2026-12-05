@@ -68,7 +68,10 @@ class TaskComment < ApplicationRecord
     {
       id: self.id,
       comment: self.comment,
-      has_attachment: ["audio", "image", "pdf"].include?(self.content_type),
+      has_attachment: ["audio", "image", "pdf", "document"].include?(self.content_type),
+      attachment_file_name: ["audio", "image", "pdf", "document"].include?(self.content_type) ? attachment_file_name : nil,
+      attachment_mime_type: self.attachment_content_type,
+      attachment_byte_size: self.attachment_byte_size,
       type: self.content_type || "text",
       is_new: self.new_for?(user),
       reply_to_id: self.reply_to_id,
@@ -97,6 +100,7 @@ class TaskComment < ApplicationRecord
     return 'audio comment' if content_type == 'audio'
     return 'image comment' if content_type == 'image'
     return 'pdf document' if content_type == 'pdf'
+    return 'document attachment' if content_type == 'document'
     return 'discussion comment' if content_type == 'discussion'
 
     super
@@ -107,7 +111,19 @@ class TaskComment < ApplicationRecord
   end
 
   def attachment_file_name
-    "comment-#{id}#{attachment_extension}"
+    original = attachment_original_filename.presence
+    fallback = "comment-#{id}#{attachment_extension}"
+
+    return fallback if original.nil?
+
+    safe_name = FileHelper.safe_upload_filename(
+      { 'filename' => original },
+      fallback: fallback
+    )
+
+    return safe_name if File.extname(safe_name).casecmp?(attachment_extension.to_s)
+
+    "#{File.basename(safe_name, File.extname(safe_name))}#{attachment_extension}"
   end
 
   def add_attachment(file_upload)
@@ -127,14 +143,31 @@ class TaskComment < ApplicationRecord
                                   end
       save
       FileHelper.compress_image_to_dest(file_upload["tempfile"].path, attachment_path)
-    else
+    elsif content_type == 'document'
+      # Preserve validated DOCX feedback files without PDF conversion.
+      self.attachment_extension = '.docx'
+      save
+      FileUtils.mv file_upload["tempfile"].path, attachment_path
+    elsif content_type == 'pdf'
       self.attachment_extension = '.pdf'
       save
       FileHelper.compress_pdf(file_upload["tempfile"].path)
       FileUtils.mv file_upload["tempfile"].path, attachment_path
+    else
+      return false
     end
 
-    file_upload["tempfile"].unlink
+    return false unless File.file?(attachment_path) && File.size?(attachment_path)
+
+    self.attachment_original_filename = FileHelper.safe_upload_filename(
+      file_upload,
+      fallback: "comment-#{id}#{attachment_extension}"
+    )
+    self.attachment_content_type = mime_type(attachment_path).to_s.split(';').first
+    self.attachment_byte_size = File.size(attachment_path)
+    save!
+
+    file_upload["tempfile"].unlink if File.exist?(file_upload["tempfile"].path)
 
     true
   end

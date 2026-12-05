@@ -95,18 +95,22 @@ class TaskCommentsApi < Grape::API
 
       comment = task.comments.find(params[:id])
 
-      error!({ error: 'No attachment for this comment.' }, 404) unless %w(audio image pdf).include? comment.content_type
+      error!({ error: 'No attachment for this comment.' }, 404) unless %w(audio image pdf document).include? comment.content_type
 
       error!({ error: 'File missing' }, 404) unless File.exist? comment.attachment_path
 
-      # Set return content type
+      # Set return content type and prevent MIME sniffing.
       content_type comment.attachment_mime_type
+      header['X-Content-Type-Options'] = 'nosniff'
 
       env['api.format'] = :binary
 
-      # mark as attachment
-      if params[:as_attachment]
-        header['Content-Disposition'] = "attachment; filename=#{comment.attachment_file_name}"
+      # Word documents must be downloaded, not displayed inline.
+      if params[:as_attachment] || comment.content_type == 'document'
+        header['Content-Disposition'] = ActionDispatch::Http::ContentDisposition.format(
+          disposition: 'attachment',
+          filename: comment.attachment_file_name
+        )
       end
 
       SessionTracker.record_assessment_activity(
