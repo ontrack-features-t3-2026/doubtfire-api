@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_09_231433) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_05_100000) do
   create_table "activity_types", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.string "name", null: false
     t.string "abbreviation", null: false
@@ -652,6 +652,22 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_09_231433) do
     t.index ["reply_to_id"], name: "index_staff_notes_on_reply_to_id"
     t.index ["staff_notes_id"], name: "index_staff_notes_on_staff_notes_id"
     t.index ["user_id"], name: "index_staff_notes_on_user_id"
+  end
+
+  create_table "submission_annotations", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.bigint "task_id", null: false
+    t.bigint "user_id", null: false
+    t.bigint "task_comment_id"
+    t.datetime "pdf_uploaded_at", null: false
+    t.integer "page", null: false
+    t.decimal "x", precision: 7, scale: 6, null: false
+    t.decimal "y", precision: 7, scale: 6, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["task_comment_id"], name: "index_submission_annotations_on_task_comment_id", unique: true
+    t.index ["task_id", "pdf_uploaded_at"], name: "index_submission_annotations_on_task_id_and_pdf_uploaded_at"
+    t.index ["task_id"], name: "index_submission_annotations_on_task_id"
+    t.index ["user_id"], name: "index_submission_annotations_on_user_id"
   end
 
   create_table "submission_histories", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
