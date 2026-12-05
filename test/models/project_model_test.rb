@@ -57,7 +57,6 @@ class ProjectModelTest < ActiveSupport::TestCase
 
     expected_permissions = %i[
       get
-      trigger_week_end
       change_tutorial
       make_submission
       get_submission

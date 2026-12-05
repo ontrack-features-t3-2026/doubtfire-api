@@ -71,7 +71,6 @@ class Project < ApplicationRecord
     # What can tutors do with projects?
     tutor_role_permissions = [
       :get,
-      :trigger_week_end,
       :change_tutorial,
       :make_submission,
       :get_submission,
@@ -217,13 +216,6 @@ class Project < ApplicationRecord
 
   def log_details
     "#{id} - #{student.name} (#{student.username}) #{unit.code}"
-  end
-
-  #
-  # All "discuss" and "demonstrate" become complete
-  #
-  def trigger_week_end(by_user)
-    discuss_and_demonstrate_tasks.each { |task| task.trigger_transition(trigger: 'complete', by_user: by_user, bulk: true, quality: task.quality_pts) }
   end
 
   def student
@@ -487,10 +479,6 @@ class Project < ApplicationRecord
 
   def tasks_in_submitted_status
     assigned_tasks.select(&:submitted_status?)
-  end
-
-  def discuss_and_demonstrate_tasks
-    tasks.select(&:discuss_or_demonstrate?)
   end
 
   #
