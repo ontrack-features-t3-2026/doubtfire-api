@@ -93,6 +93,7 @@ class TaskDefinition < ApplicationRecord
            dependent: :destroy
 
   has_many :discussion_prompts, dependent: :destroy
+  has_many :task_sheet_versions, dependent: :delete_all
 
   serialize :upload_requirements, coder: JSON
 
@@ -967,14 +968,66 @@ class TaskDefinition < ApplicationRecord
     max_quality_pts > 0
   end
 
-  def add_task_sheet(file)
+  # Put a new task sheet in place and record it in the change log.
+  #
+  # When a sheet already exists, the old file is kept as an earlier version and
+  # enrolled students are notified that the task sheet changed, with the
+  # convenor's one-line note.
+  def add_task_sheet(file, uploaded_by: nil, note: nil)
+    note = note.to_s.strip.presence
+    check = TaskSheetVersion.new(task_definition: self, version: 1, note: note)
+    check.validate
+    raise ArgumentError, "Change note #{check.errors[:note].first}" if check.errors[:note].any?
+
+    replacing = has_task_sheet?
+
+    if replacing
+      previous = latest_task_sheet_version || task_sheet_versions.create!(
+        version: 1,
+        created_at: File.mtime(task_sheet(false)),
+        updated_at: File.mtime(task_sheet(false))
+      )
+      previous.archive!(task_sheet(false))
+    end
+
     FileUtils.mv file, task_sheet
+
+    version = task_sheet_versions.create!(
+      version: (task_sheet_versions.maximum(:version) || 0) + 1,
+      note: note,
+      uploaded_by: uploaded_by
+    )
+    @latest_task_sheet_version = version
+
+    Notification.create_for_task_sheet_update(version) if replacing
+    version
   end
 
   def remove_task_sheet()
     if has_task_sheet?
+      latest_task_sheet_version&.archive!(task_sheet(false))
       FileUtils.rm task_sheet
     end
+  end
+
+  def latest_task_sheet_version
+    @latest_task_sheet_version ||= task_sheet_versions.newest_first.first
+  end
+
+  def reload(*)
+    @latest_task_sheet_version = nil
+    super
+  end
+
+  # When the task sheet was last replaced, for "Updated (date): note". Nil when
+  # the sheet has never been replaced.
+  def task_sheet_updated_at
+    version = latest_task_sheet_version
+    version.created_at if version.present? && version.version > 1 && has_task_sheet?
+  end
+
+  def task_sheet_update_note
+    latest_task_sheet_version&.note if task_sheet_updated_at.present?
   end
 
   # Move task resources into place
@@ -1132,6 +1185,7 @@ class TaskDefinition < ApplicationRecord
 
   def delete_associated_files()
     remove_task_sheet()
+    FileUtils.rm_rf(TaskSheetVersion.archive_dir_for(self))
     remove_task_resources()
     remove_task_assessment_resources()
     remove_scorm_data()
