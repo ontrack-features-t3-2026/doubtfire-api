@@ -2805,7 +2805,7 @@ class Unit < ApplicationRecord
           task_definitions.sort_by { |td| -td.abbreviation.size }.each do |td|
             next unless /^#{td.abbreviation}/ =~ file_name
 
-            file.extract ("#{task_path}#{FileHelper.sanitized_filename(td.abbreviation)}#{File.extname(file.name)}") { true }
+            file.extract("#{FileHelper.sanitized_filename(td.abbreviation)}#{File.extname(file.name)}", destination_directory: task_path) { true }
             result[:success] << { row: file.name, message: "Added as task #{td.abbreviation}" }
             found = true
 
