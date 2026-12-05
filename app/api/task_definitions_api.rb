@@ -43,6 +43,7 @@ class TaskDefinitionsApi < Grape::API
       optional :scorm_attempt_limit,      type: Integer,  desc: 'The number of times a SCORM test can be attempted'
       optional :assess_in_portfolio_only, type: Boolean,  desc: 'Whether a task can only be signed off during portfolio assessment'
       optional :requires_discussion,      type: Boolean,  desc: 'Whether task must be discussed in class before it can be signed off as complete'
+      optional :marking_criteria_enabled, type: Boolean,  desc: 'Whether tutors must rate each marking criterion before signing the task off as complete'
       optional :use_resources_for_jplag_base_code, type: Boolean, desc: 'Include the common base code from task resources for JPlag comparisons'
       optional :lock_assessments_to_tutorial_stream, type: Boolean, desc: 'Only allow tutors in this tutorial stream to assess this task'
       optional :submission_opens_on, type: Date, desc: 'The date when the task can accept submissions'
@@ -81,6 +82,7 @@ class TaskDefinitionsApi < Grape::API
                                                 :similarity_language,
                                                 :assess_in_portfolio_only,
                                                 :requires_discussion,
+                                                :marking_criteria_enabled,
                                                 :upload_requirements,
                                                 :unit_id,
                                                 :use_resources_for_jplag_base_code,
@@ -147,6 +149,7 @@ class TaskDefinitionsApi < Grape::API
       optional :similarity_language,      type: String,   desc: 'The language to use for code similarity checks'
       optional :assess_in_portfolio_only, type: Boolean,  desc: 'Whether a task can only be signed off during portfolio assessment'
       optional :requires_discussion,      type: Boolean,  desc: 'Whether task must be discussed in class before it can be signed off as complete'
+      optional :marking_criteria_enabled, type: Boolean,  desc: 'Whether tutors must rate each marking criterion before signing the task off as complete'
       optional :use_resources_for_jplag_base_code, type: Boolean, desc: 'Include the common base code from task resources for JPlag comparisons'
       optional :lock_assessments_to_tutorial_stream, type: Boolean, desc: 'Only allow tutors in this tutorial stream to assess this task'
       optional :grade_due_dates, type: Array do
@@ -194,6 +197,7 @@ class TaskDefinitionsApi < Grape::API
                                                 :similarity_language,
                                                 :assess_in_portfolio_only,
                                                 :requires_discussion,
+                                                :marking_criteria_enabled,
                                                 :upload_requirements,
                                                 :use_resources_for_jplag_base_code,
                                                 :lock_assessments_to_tutorial_stream,
