@@ -80,15 +80,8 @@ class ProjectsApi < Grape::API
     for_student = true
 
     if params[:trigger].nil? == false
-      if params[:trigger] == 'trigger_week_end'
-        if authorise? current_user, project, :trigger_week_end
-          project.trigger_week_end(current_user)
-        else
-          error!({ error: "You are not authorised to perform this action" }, 403)
-        end
-      else
-        error!({ error: "Invalid trigger - #{params[:trigger]} unknown" }, 403)
-      end
+      # Bulk "week end" sign-off was removed: tutors sign off each task themselves.
+      error!({ error: "Invalid trigger - #{params[:trigger]} unknown" }, 403)
     # If we are only updating the campus
     elsif params[:campus_id].present?
       unless authorise? current_user, project, :change_campus
