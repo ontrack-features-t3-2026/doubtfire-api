@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_09_231433) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_05_110000) do
   create_table "activity_types", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.string "name", null: false
     t.string "abbreviation", null: false
@@ -791,6 +791,18 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_09_231433) do
     t.index ["task_definition_id", "prerequisite_id"], name: "idx_on_task_definition_id_prerequisite_id_90b47ca126", unique: true
     t.index ["task_definition_id"], name: "index_task_prerequisites_on_task_definition_id"
     t.index ["task_status_id"], name: "index_task_prerequisites_on_task_status_id"
+  end
+
+  create_table "task_sheet_versions", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.bigint "task_definition_id", null: false
+    t.integer "version", null: false
+    t.string "note", limit: 200
+    t.bigint "uploaded_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["task_definition_id", "version"], name: "index_task_sheet_versions_on_task_definition_id_and_version", unique: true
+    t.index ["task_definition_id"], name: "index_task_sheet_versions_on_task_definition_id"
+    t.index ["uploaded_by_id"], name: "index_task_sheet_versions_on_uploaded_by_id"
   end
 
   create_table "task_similarities", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|

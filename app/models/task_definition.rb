@@ -93,6 +93,7 @@ class TaskDefinition < ApplicationRecord
            dependent: :destroy
 
   has_many :discussion_prompts, dependent: :destroy
+  has_many :task_sheet_versions, dependent: :delete_all
 
   serialize :upload_requirements, coder: JSON
 
@@ -967,12 +968,42 @@ class TaskDefinition < ApplicationRecord
     max_quality_pts > 0
   end
 
-  def add_task_sheet(file)
-    FileUtils.mv file, task_sheet
+  # Put a new task sheet in place and record it in the change log.
+  #
+  # The change log is for teaching staff only. When a sheet already exists, the
+  # old file is kept as an earlier version so staff can see how the sheet
+  # changed. The whole replacement runs under a row lock, so two uploads at
+  # once cannot leave the live sheet and its history out of step.
+  def add_task_sheet(file, uploaded_by: nil, note: nil)
+    note = note.to_s.strip.presence
+    check = TaskSheetVersion.new(task_definition: self, version: 1, note: note)
+    check.validate
+    raise ArgumentError, "Change note #{check.errors[:note].first}" if check.errors[:note].any?
+
+    with_lock do
+      if has_task_sheet?
+        previous = task_sheet_versions.newest_first.first || task_sheet_versions.create!(
+          version: 1,
+          created_at: File.mtime(task_sheet(false)),
+          updated_at: File.mtime(task_sheet(false))
+        )
+        previous.archive!(task_sheet(false))
+      end
+
+      version = task_sheet_versions.create!(
+        version: (task_sheet_versions.maximum(:version) || 0) + 1,
+        note: note,
+        uploaded_by: uploaded_by
+      )
+
+      FileUtils.mv file, task_sheet
+      version
+    end
   end
 
   def remove_task_sheet()
     if has_task_sheet?
+      task_sheet_versions.newest_first.first&.archive!(task_sheet(false))
       FileUtils.rm task_sheet
     end
   end
@@ -1132,6 +1163,7 @@ class TaskDefinition < ApplicationRecord
 
   def delete_associated_files()
     remove_task_sheet()
+    FileUtils.rm_rf(TaskSheetVersion.archive_dir_for(self))
     remove_task_resources()
     remove_task_assessment_resources()
     remove_scorm_data()

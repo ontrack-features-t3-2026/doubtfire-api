@@ -339,6 +339,7 @@ class TaskDefinitionsApi < Grape::API
     requires :unit_id, type: Integer, desc: 'The related unit'
     requires :task_def_id, type: Integer, desc: 'The related task definition'
     requires :file, type: File, desc: 'The task sheet pdf'
+    optional :change_note, type: String, desc: 'A one-line note for teaching staff on what changed in this task sheet'
   end
   post '/units/:unit_id/task_definitions/:task_def_id/task_sheet' do
     unit = Unit.find(params[:unit_id])
@@ -356,9 +357,56 @@ class TaskDefinitionsApi < Grape::API
       error!({ error: "'#{file[:name]}' is not an acceptable format: #{file_result[:msg]}" }, 403)
     end
 
-    # Actually import...
-    task_def.add_task_sheet(file[:tempfile].path)
+    # Actually import, keeping the previous sheet in the change log...
+    begin
+      task_def.add_task_sheet(file[:tempfile].path, uploaded_by: current_user, note: params[:change_note])
+    rescue ArgumentError => e
+      error!({ error: e.message }, 400)
+    end
     true
+  end
+
+  desc 'List the versions of a task sheet, newest first (teaching staff only)'
+  params do
+    requires :unit_id, type: Integer, desc: 'The related unit'
+    requires :task_def_id, type: Integer, desc: 'The related task definition'
+  end
+  get '/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions' do
+    unit = Unit.find(params[:unit_id])
+
+    unless authorise? current_user, unit, :get_students
+      error!({ error: 'Not authorised to view the task sheet history of this unit' }, 403)
+    end
+
+    task_def = unit.task_definitions.find(params[:task_def_id])
+    present task_def.task_sheet_versions.includes(:uploaded_by).newest_first, with: Entities::TaskSheetVersionEntity
+  end
+
+  desc 'Download one version of a task sheet (teaching staff only)'
+  params do
+    requires :unit_id, type: Integer, desc: 'The related unit'
+    requires :task_def_id, type: Integer, desc: 'The related task definition'
+    requires :version_number, type: Integer, desc: 'The version number from the task sheet versions list'
+    optional :as_attachment, type: Boolean, desc: 'Whether or not to download file as attachment. Default is false.'
+  end
+  get '/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions/:version_number' do
+    unit = Unit.find(params[:unit_id])
+
+    unless authorise? current_user, unit, :get_students
+      error!({ error: 'Not authorised to view the task sheet history of this unit' }, 403)
+    end
+
+    task_def = unit.task_definitions.find(params[:task_def_id])
+    version = task_def.task_sheet_versions.find_by!(version: params[:version_number])
+    path = version.file_path
+    error!({ error: 'This version of the task sheet is not available' }, 404) if path.blank?
+
+    if params[:as_attachment]
+      header['Content-Disposition'] = "attachment; filename=#{task_def.unit.code}-#{task_def.abbreviation}-v#{version.version}.pdf"
+    end
+
+    content_type 'application/pdf'
+    stream_file path
   end
 
   desc 'Test overseer assessment for a given task'
@@ -539,7 +587,7 @@ class TaskDefinitionsApi < Grape::API
     check_mime_against_list! file, 'zip', ['application/zip', 'multipart/x-gzip', 'multipart/x-zip', 'application/x-gzip', 'application/octet-stream']
 
     # Actually import...
-    unit.import_task_files_from_zip file
+    unit.import_task_files_from_zip file, uploaded_by: current_user
   end
 
   desc 'Download the tasks related to a task definition'

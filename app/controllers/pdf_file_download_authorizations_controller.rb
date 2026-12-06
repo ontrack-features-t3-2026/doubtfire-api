@@ -7,6 +7,7 @@ class PdfFileDownloadAuthorizationsController < ApplicationController
   # returns the file. Handlers receive the MatchData for their own pattern.
   ROUTES = {
     %r{\A/api/units/(?<unit_id>\d+)/task_definitions/(?<task_definition_id>\d+)/task_pdf(?:\.json)?(?:\?(?<query>.*))?\z} => :task_sheet_download,
+    %r{\A/api/units/(?<unit_id>\d+)/task_definitions/(?<task_definition_id>\d+)/task_sheet_versions/(?<version>\d+)(?:\?(?<query>.*))?\z} => :task_sheet_version_download,
     %r{\A/api/units/(?<unit_id>\d+)/task_definitions/(?<task_definition_id>\d+)/jplag_report(?:\?(?<query>.*))?\z} => :jplag_report_download,
     %r{\A/api/submission/project/(?<project_id>\d+)/portfolio(?:\?(?<query>.*))?\z} => :portfolio_download,
     %r{\A/api/tasks/(?<task_id>\d+)/similarities/(?<similarity_id>\d+)/contents/(?<index>\d+)(?:\?(?<query>.*))?\z} => :similarity_download,
@@ -55,6 +56,27 @@ class PdfFileDownloadAuthorizationsController < ApplicationController
     {
       path: task_definition.task_sheet(false),
       filename: "#{unit.code}-#{task_definition.abbreviation}.pdf",
+      content_type: 'application/pdf',
+      query: route[:query]
+    }
+  end
+
+  # Earlier versions of a task sheet are for teaching staff only.
+  def task_sheet_version_download(route)
+    unit = Unit.find_by(id: route[:unit_id])
+    return :not_found unless unit
+
+    task_definition = unit.task_definitions.find_by(id: route[:task_definition_id])
+    return :not_found unless task_definition
+    return :forbidden unless authorise?(current_user, unit, :get_students)
+
+    version = task_definition.task_sheet_versions.find_by(version: route[:version])
+    path = version&.file_path
+    return :not_found if path.blank?
+
+    {
+      path: path,
+      filename: "#{unit.code}-#{task_definition.abbreviation}-v#{version.version}.pdf",
       content_type: 'application/pdf',
       query: route[:query]
     }
