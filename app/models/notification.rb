@@ -130,30 +130,6 @@ class Notification < ApplicationRecord
     end
   end
 
-  # Tells every enrolled student that a task sheet was replaced.
-  def self.create_for_task_sheet_update(task_sheet_version)
-    task_definition = task_sheet_version.task_definition
-    unit = task_definition.unit
-    updated_on = task_sheet_version.created_at.to_date.strftime('%-d %b %Y')
-    body = "Updated (#{updated_on})"
-    body += ": #{task_sheet_version.note}" if task_sheet_version.note.present?
-
-    unit.active_projects.includes(:user).find_each do |project|
-      create_event(
-        recipient: project.student,
-        unit: unit,
-        project: project,
-        task: project.tasks.find_by(task_definition: task_definition),
-        actor: task_sheet_version.uploaded_by,
-        kind: 'communication_email',
-        message_subject: "Task sheet updated: #{task_definition.abbreviation} #{task_definition.name}",
-        message_body: body,
-        deduplication_key: "task-sheet:#{task_definition.id}:v#{task_sheet_version.version}",
-        channels: ['in_app']
-      )
-    end
-  end
-
   def self.create_for_tutor_note(tutor_note, recipient, kind)
     create_event(
       recipient: recipient,

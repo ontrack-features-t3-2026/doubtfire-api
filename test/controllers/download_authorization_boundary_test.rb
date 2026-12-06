@@ -177,6 +177,30 @@ class DownloadAuthorizationBoundaryTest < ActiveSupport::TestCase
     unit&.destroy
   end
 
+  def test_task_sheet_version_download_is_for_teaching_staff_only
+    unit = FactoryBot.create(:unit, student_count: 1, task_count: 1, stream_count: 0)
+    task_definition = unit.task_definitions.first
+    version = task_definition.task_sheet_versions.create!(version: 1, note: 'First version')
+    write_file(version.archive_path, '%PDF old task sheet')
+    student = unit.active_projects.first.student
+    uri = "/api/units/#{unit.id}/task_definitions/#{task_definition.id}/task_sheet_versions/1"
+
+    add_auth_header_for(user: unit.main_convenor_user)
+    request_internal_download('/api/internal/downloads/pdf-file', uri)
+
+    assert_equal 200, last_response.status
+    assert_safe_relative_file_header(version.archive_path)
+
+    clear_auth_header
+    add_auth_header_for(user: student)
+    request_internal_download('/api/internal/downloads/pdf-file', uri)
+
+    assert_equal 403, last_response.status
+    assert_nil last_response.headers['X-OnTrack-File']
+  ensure
+    unit&.destroy
+  end
+
   def test_jplag_report_download_requires_permission_to_download_jplag_reports
     unit = FactoryBot.create(:unit, with_students: false, task_count: 1, stream_count: 0)
     task_definition = unit.task_definitions.first

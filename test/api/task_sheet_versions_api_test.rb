@@ -16,6 +16,8 @@ class TaskSheetVersionsApiTest < ActiveSupport::TestCase
     @task_definition = @unit.task_definitions.first
     @convenor = @unit.main_convenor_user
     @student = @unit.active_projects.first.student
+    @tutor = FactoryBot.create(:user, :tutor)
+    @unit.employ_staff(@tutor, Role.tutor)
   end
 
   def teardown
@@ -34,13 +36,13 @@ class TaskSheetVersionsApiTest < ActiveSupport::TestCase
     post "#{base}/task_sheet", data
   end
 
-  def test_convenor_replaces_a_sheet_with_a_note_and_students_see_the_history
+  def test_a_tutor_can_read_the_history_after_the_convenor_replaces_a_sheet
     upload_sheet('1.2P.pdf')
     assert_equal 201, last_response.status, last_response.body
     upload_sheet('valid.pdf', note: 'Fixed the due date on page 2')
     assert_equal 201, last_response.status, last_response.body
 
-    add_auth_header_for(user: @student)
+    add_auth_header_for(user: @tutor)
     get "#{base}/task_sheet_versions"
 
     assert_equal 200, last_response.status
@@ -51,29 +53,34 @@ class TaskSheetVersionsApiTest < ActiveSupport::TestCase
     assert_not versions.last['current']
     assert versions.all? { |v| v['has_file'] }
     assert_equal @convenor.id, versions.first['uploaded_by']['id']
-  end
 
-  def test_the_previous_version_is_a_click_away
-    upload_sheet('1.2P.pdf')
-    upload_sheet('valid.pdf', note: 'New version')
-
-    add_auth_header_for(user: @student)
     get "#{base}/task_sheet_versions/1"
-
     assert_equal 200, last_response.status
     assert_equal 'application/pdf', last_response.content_type
     assert_equal File.size(Rails.root.join('test_files/submissions/1.2P.pdf')), last_response.body.bytesize
   end
 
-  def test_task_definition_shows_updated_date_and_note
+  def test_students_cannot_see_the_history
     upload_sheet('1.2P.pdf')
-    upload_sheet('valid.pdf', note: 'Clarified question 3')
+    upload_sheet('valid.pdf', note: 'Internal note for staff')
 
-    td = @task_definition.reload
-    entity = Entities::TaskDefinitionEntity.represent(td).as_json
+    add_auth_header_for(user: @student)
 
-    assert_equal 'Clarified question 3', entity[:task_sheet_update_note]
-    assert_not_nil entity[:task_sheet_updated_at]
+    get "#{base}/task_sheet_versions"
+    assert_equal 403, last_response.status
+
+    get "#{base}/task_sheet_versions/1"
+    assert_equal 403, last_response.status
+  end
+
+  def test_task_definition_does_not_expose_the_change_note
+    upload_sheet('1.2P.pdf')
+    upload_sheet('valid.pdf', note: 'Internal note for staff')
+
+    entity = Entities::TaskDefinitionEntity.represent(@task_definition.reload).as_json
+
+    assert_not entity.key?(:task_sheet_updated_at)
+    assert_not entity.key?(:task_sheet_update_note)
   end
 
   def test_students_cannot_upload_task_sheets

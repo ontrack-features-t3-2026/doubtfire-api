@@ -339,7 +339,7 @@ class TaskDefinitionsApi < Grape::API
     requires :unit_id, type: Integer, desc: 'The related unit'
     requires :task_def_id, type: Integer, desc: 'The related task definition'
     requires :file, type: File, desc: 'The task sheet pdf'
-    optional :change_note, type: String, desc: 'A one-line note on what changed, shown to students when replacing a task sheet'
+    optional :change_note, type: String, desc: 'A one-line note for teaching staff on what changed in this task sheet'
   end
   post '/units/:unit_id/task_definitions/:task_def_id/task_sheet' do
     unit = Unit.find(params[:unit_id])
@@ -366,7 +366,7 @@ class TaskDefinitionsApi < Grape::API
     true
   end
 
-  desc 'List the versions of a task sheet, newest first'
+  desc 'List the versions of a task sheet, newest first (teaching staff only)'
   params do
     requires :unit_id, type: Integer, desc: 'The related unit'
     requires :task_def_id, type: Integer, desc: 'The related task definition'
@@ -374,15 +374,15 @@ class TaskDefinitionsApi < Grape::API
   get '/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions' do
     unit = Unit.find(params[:unit_id])
 
-    unless authorise? current_user, unit, :get_unit
-      error!({ error: 'Not authorised to view task sheets of this unit' }, 403)
+    unless authorise? current_user, unit, :get_students
+      error!({ error: 'Not authorised to view the task sheet history of this unit' }, 403)
     end
 
     task_def = unit.task_definitions.find(params[:task_def_id])
     present task_def.task_sheet_versions.includes(:uploaded_by).newest_first, with: Entities::TaskSheetVersionEntity
   end
 
-  desc 'Download one version of a task sheet'
+  desc 'Download one version of a task sheet (teaching staff only)'
   params do
     requires :unit_id, type: Integer, desc: 'The related unit'
     requires :task_def_id, type: Integer, desc: 'The related task definition'
@@ -392,8 +392,8 @@ class TaskDefinitionsApi < Grape::API
   get '/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions/:version' do
     unit = Unit.find(params[:unit_id])
 
-    unless authorise? current_user, unit, :get_unit
-      error!({ error: 'Not authorised to download task details of unit' }, 403)
+    unless authorise? current_user, unit, :get_students
+      error!({ error: 'Not authorised to view the task sheet history of this unit' }, 403)
     end
 
     task_def = unit.task_definitions.find(params[:task_def_id])
@@ -587,7 +587,7 @@ class TaskDefinitionsApi < Grape::API
     check_mime_against_list! file, 'zip', ['application/zip', 'multipart/x-gzip', 'multipart/x-zip', 'application/x-gzip', 'application/octet-stream']
 
     # Actually import...
-    unit.import_task_files_from_zip file
+    unit.import_task_files_from_zip file, uploaded_by: current_user
   end
 
   desc 'Download the tasks related to a task definition'

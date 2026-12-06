@@ -970,64 +970,42 @@ class TaskDefinition < ApplicationRecord
 
   # Put a new task sheet in place and record it in the change log.
   #
-  # When a sheet already exists, the old file is kept as an earlier version and
-  # enrolled students are notified that the task sheet changed, with the
-  # convenor's one-line note.
+  # The change log is for teaching staff only. When a sheet already exists, the
+  # old file is kept as an earlier version so staff can see how the sheet
+  # changed. The whole replacement runs under a row lock, so two uploads at
+  # once cannot leave the live sheet and its history out of step.
   def add_task_sheet(file, uploaded_by: nil, note: nil)
     note = note.to_s.strip.presence
     check = TaskSheetVersion.new(task_definition: self, version: 1, note: note)
     check.validate
     raise ArgumentError, "Change note #{check.errors[:note].first}" if check.errors[:note].any?
 
-    replacing = has_task_sheet?
+    with_lock do
+      if has_task_sheet?
+        previous = task_sheet_versions.newest_first.first || task_sheet_versions.create!(
+          version: 1,
+          created_at: File.mtime(task_sheet(false)),
+          updated_at: File.mtime(task_sheet(false))
+        )
+        previous.archive!(task_sheet(false))
+      end
 
-    if replacing
-      previous = latest_task_sheet_version || task_sheet_versions.create!(
-        version: 1,
-        created_at: File.mtime(task_sheet(false)),
-        updated_at: File.mtime(task_sheet(false))
+      version = task_sheet_versions.create!(
+        version: (task_sheet_versions.maximum(:version) || 0) + 1,
+        note: note,
+        uploaded_by: uploaded_by
       )
-      previous.archive!(task_sheet(false))
+
+      FileUtils.mv file, task_sheet
+      version
     end
-
-    FileUtils.mv file, task_sheet
-
-    version = task_sheet_versions.create!(
-      version: (task_sheet_versions.maximum(:version) || 0) + 1,
-      note: note,
-      uploaded_by: uploaded_by
-    )
-    @latest_task_sheet_version = version
-
-    Notification.create_for_task_sheet_update(version) if replacing
-    version
   end
 
   def remove_task_sheet()
     if has_task_sheet?
-      latest_task_sheet_version&.archive!(task_sheet(false))
+      task_sheet_versions.newest_first.first&.archive!(task_sheet(false))
       FileUtils.rm task_sheet
     end
-  end
-
-  def latest_task_sheet_version
-    @latest_task_sheet_version ||= task_sheet_versions.newest_first.first
-  end
-
-  def reload(*)
-    @latest_task_sheet_version = nil
-    super
-  end
-
-  # When the task sheet was last replaced, for "Updated (date): note". Nil when
-  # the sheet has never been replaced.
-  def task_sheet_updated_at
-    version = latest_task_sheet_version
-    version.created_at if version.present? && version.version > 1 && has_task_sheet?
-  end
-
-  def task_sheet_update_note
-    latest_task_sheet_version&.note if task_sheet_updated_at.present?
   end
 
   # Move task resources into place

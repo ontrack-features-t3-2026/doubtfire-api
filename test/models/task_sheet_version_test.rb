@@ -20,43 +20,34 @@ class TaskSheetVersionTest < ActiveSupport::TestCase
     path
   end
 
-  def task_sheet_notifications
-    Notification.where("deduplication_key LIKE ?", "task-sheet:#{@task_definition.id}:%")
+  def test_the_first_upload_is_version_one
+    version = @task_definition.add_task_sheet(copy_of('1.2P.pdf'), uploaded_by: @convenor)
+
+    assert_equal 1, version.version
+    assert_equal @convenor, version.uploaded_by
+    assert version.current?
   end
 
-  def test_the_first_upload_is_version_one_and_notifies_nobody
-    @task_definition.add_task_sheet(copy_of('1.2P.pdf'), uploaded_by: @convenor)
-
-    assert_equal [1], @task_definition.task_sheet_versions.pluck(:version)
-    assert_nil @task_definition.task_sheet_updated_at
-    assert_empty task_sheet_notifications
-  end
-
-  def test_replacing_a_sheet_keeps_the_old_version_and_shows_the_note
+  def test_replacing_a_sheet_keeps_the_old_version_with_its_note
     @task_definition.add_task_sheet(copy_of('1.2P.pdf'), uploaded_by: @convenor)
     @task_definition.add_task_sheet(copy_of('valid.pdf'), uploaded_by: @convenor, note: 'Fixed the due date on page 2')
-    @task_definition.reload
 
     old_version, new_version = @task_definition.task_sheet_versions.order(:version).to_a
     assert_equal 2, new_version.version
+    assert_equal 'Fixed the due date on page 2', new_version.note
     assert new_version.current?
     assert_not old_version.current?
 
     assert_equal File.size(Rails.root.join('test_files/submissions/1.2P.pdf')), File.size(old_version.file_path)
     assert_equal File.size(Rails.root.join('test_files/submissions/valid.pdf')), File.size(new_version.file_path)
-
-    assert_equal new_version.created_at.to_i, @task_definition.task_sheet_updated_at.to_i
-    assert_equal 'Fixed the due date on page 2', @task_definition.task_sheet_update_note
   end
 
-  def test_replacing_a_sheet_notifies_every_enrolled_student_once
+  def test_replacing_a_sheet_does_not_notify_students
     @task_definition.add_task_sheet(copy_of('1.2P.pdf'), uploaded_by: @convenor)
-    @task_definition.add_task_sheet(copy_of('valid.pdf'), uploaded_by: @convenor, note: 'New rubric')
 
-    students = @unit.active_projects.map(&:student)
-    assert_equal students.map(&:id).sort, task_sheet_notifications.pluck(:recipient_id).sort
-    assert task_sheet_notifications.all? { |n| n.message_body.end_with?(': New rubric') }
-    assert task_sheet_notifications.all? { |n| n.message_subject.include?(@task_definition.abbreviation) }
+    assert_no_difference -> { Notification.count } do
+      @task_definition.add_task_sheet(copy_of('valid.pdf'), uploaded_by: @convenor, note: 'New rubric')
+    end
   end
 
   def test_a_sheet_uploaded_before_the_change_log_becomes_version_one
@@ -91,5 +82,22 @@ class TaskSheetVersionTest < ActiveSupport::TestCase
     version = @task_definition.task_sheet_versions.first
     assert_not version.current?
     assert File.exist?(version.file_path)
+  end
+
+  def test_a_zip_upload_records_a_version_for_each_task_sheet
+    unit = FactoryBot.create(:unit, code: 'COS10001', with_students: false, task_count: 0, tutorials: 0, outcome_count: 0, staff_count: 0, campus_count: 0, teaching_period: TeachingPeriod.find(3))
+    unit.import_tasks_from_csv File.open(Rails.root.join('test_files', 'COS10001-Tasks.csv'))
+    zip = Rails.root.join('test_files', 'COS10001-Tasks.zip')
+
+    unit.import_task_files_from_zip zip, uploaded_by: unit.main_convenor_user
+    unit.import_task_files_from_zip zip, uploaded_by: unit.main_convenor_user
+
+    td = unit.task_definitions.find_by(abbreviation: 'T1')
+    assert_equal [1, 2], td.task_sheet_versions.order(:version).pluck(:version)
+    assert_equal unit.main_convenor_user, td.task_sheet_versions.find_by(version: 2).uploaded_by
+    assert File.exist?(td.task_sheet_versions.find_by(version: 1).archive_path)
+    assert PDF::Reader.new(td.task_sheet).pages[0].text.include?('Task sheet for task T1!')
+  ensure
+    unit&.destroy
   end
 end

@@ -2785,7 +2785,9 @@ class Unit < ApplicationRecord
     tasks.where(task_definition_id: task_def.id)
   end
 
-  def import_task_files_from_zip(zip_file)
+  # Task sheets in the zip go through TaskDefinition#add_task_sheet, so a bulk
+  # upload records the same change history as a single upload.
+  def import_task_files_from_zip(zip_file, uploaded_by: nil)
     task_path = FileHelper.task_file_dir_for_unit self, create = true
 
     result = {
@@ -2805,7 +2807,14 @@ class Unit < ApplicationRecord
           task_definitions.sort_by { |td| -td.abbreviation.size }.each do |td|
             next unless /^#{td.abbreviation}/ =~ file_name
 
-            file.extract("#{FileHelper.sanitized_filename(td.abbreviation)}#{File.extname(file.name)}", destination_directory: task_path) { true }
+            if File.extname(file.name) == '.pdf'
+              Dir.mktmpdir do |tmp_dir|
+                file.extract('task-sheet.pdf', destination_directory: tmp_dir) { true }
+                td.add_task_sheet(File.join(tmp_dir, 'task-sheet.pdf'), uploaded_by: uploaded_by)
+              end
+            else
+              file.extract("#{FileHelper.sanitized_filename(td.abbreviation)}#{File.extname(file.name)}", destination_directory: task_path) { true }
+            end
             result[:success] << { row: file.name, message: "Added as task #{td.abbreviation}" }
             found = true
 

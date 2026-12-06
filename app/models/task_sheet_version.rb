@@ -4,8 +4,8 @@
 #
 # The newest version of a task definition is its current task sheet, which
 # stays at TaskDefinition#task_sheet. When a newer sheet is uploaded, the
-# previous file is copied to this version's archive_path so students and
-# staff can still open it.
+# previous file is copied to this version's archive_path so teaching staff
+# can still open it. Students never see the history.
 class TaskSheetVersion < ApplicationRecord
   NOTE_MAX_LENGTH = 200
 

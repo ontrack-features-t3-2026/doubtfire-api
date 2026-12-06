@@ -1,44 +1,44 @@
 # Task sheet change log
 
-When a convenor uploads a new task sheet, OnTrack now keeps the old one,
-records a one-line note on what changed, tells enrolled students, and lets
-anyone in the unit open earlier versions.
+A staff-only record of how each task sheet changed over time. When a convenor
+uploads a new task sheet, OnTrack keeps the old one and records a one-line
+note on what changed, so the convenor and marking tutors can see the history.
+Students do not see the history, the notes or any notification.
 
 ## How it works
 
-- Every upload through `POST /api/units/:unit_id/task_definitions/:task_def_id/task_sheet`
-  creates a `TaskSheetVersion` (1, 2, 3 ...). The newest version is the live
-  task sheet.
+- Every task sheet upload creates a `TaskSheetVersion` (1, 2, 3 ...). The
+  newest version is the live task sheet.
+- This covers single uploads (`POST .../task_sheet`) and bulk uploads from a
+  zip (`import_task_files_from_zip`), which both go through
+  `TaskDefinition#add_task_sheet`.
 - When a sheet is replaced, the previous file is copied to
-  `TaskFiles/TaskSheetVersions/<task_definition_id>/v<N>.pdf` and every
-  enrolled student gets an in-app notification:
-  "Task sheet updated: 1.1P Hello World", "Updated (5 Dec 2026): Fixed the due date".
+  `TaskFiles/TaskSheetVersions/<task_definition_id>/v<N>.pdf`.
 - A sheet that existed before this change becomes version 1 the first time it
   is replaced.
-- Removing a task sheet keeps its history.
+- The replacement runs under a row lock on the task definition, and the new
+  version row is created before the file is moved, so two uploads at once
+  cannot leave the live sheet and its history out of step.
+- Removing a task sheet keeps its history; deleting the task definition
+  removes it.
 
 ## API
 
 | Method | Route | Who | Notes |
 |---|---|---|---|
-| POST | `/task_sheet` | Convenor | New optional `change_note` (one line, 200 characters max) |
-| GET | `/task_sheet_versions` | Anyone in the unit | Newest first: `version`, `note`, `uploaded_at`, `uploaded_by`, `current`, `has_file` |
-| GET | `/task_sheet_versions/:version` | Anyone in the unit | Streams that version's PDF |
+| POST | `/units/:unit_id/task_definitions/:task_def_id/task_sheet` | Convenor (`:add_task_def`) | New optional `change_note` (one line, 200 characters max) |
+| GET | `/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions` | Teaching staff (`:get_students`: tutors, convenors, admins, auditors) | Newest first: `version`, `note`, `uploaded_at`, `uploaded_by`, `current`, `has_file` |
+| GET | `/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions/:version` | Teaching staff (`:get_students`) | Streams that version's PDF |
 
-`TaskDefinitionEntity` now also returns `task_sheet_updated_at` and
-`task_sheet_update_note` (only once a sheet has been replaced), so the web can
-show "Updated (date): note" on the task with a link to the versions.
+In production, the version download is also listed in
+`PdfFileDownloadAuthorizationsController::ROUTES` with the same staff check,
+so it can be served through Caddy's protected download route like the other
+PDFs. The matching path also needs adding to the `pdfFileDownload` matcher in
+doubtfire-deploy's `production/web/Caddyfile`.
 
 ## For the web
 
-- Ask the convenor for the one-line note when they replace an existing sheet
-  and send it as `change_note`.
-- Show "Updated (date): note" from `task_sheet_updated_at` and
-  `task_sheet_update_note`, with a link to the previous version.
-
-## Not covered yet
-
-- Uploading task sheets in bulk from a zip (`import_task_files_from_zip`)
-  replaces files directly and does not record versions or notify students.
-- Notifications use the existing in-app `communication_email` kind. A
-  dedicated kind, with its own email template and setting, could follow.
+- Ask the convenor for the one-line note when they upload a task sheet and
+  send it as `change_note`.
+- Show the history to staff only, for example as a list in the task
+  definition editor, using the `task_sheet_versions` endpoints.
