@@ -386,10 +386,10 @@ class TaskDefinitionsApi < Grape::API
   params do
     requires :unit_id, type: Integer, desc: 'The related unit'
     requires :task_def_id, type: Integer, desc: 'The related task definition'
-    requires :version, type: Integer, desc: 'The version number from the task sheet versions list'
+    requires :version_number, type: Integer, desc: 'The version number from the task sheet versions list'
     optional :as_attachment, type: Boolean, desc: 'Whether or not to download file as attachment. Default is false.'
   end
-  get '/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions/:version' do
+  get '/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions/:version_number' do
     unit = Unit.find(params[:unit_id])
 
     unless authorise? current_user, unit, :get_students
@@ -397,7 +397,7 @@ class TaskDefinitionsApi < Grape::API
     end
 
     task_def = unit.task_definitions.find(params[:task_def_id])
-    version = task_def.task_sheet_versions.find_by!(version: params[:version])
+    version = task_def.task_sheet_versions.find_by!(version: params[:version_number])
     path = version.file_path
     error!({ error: 'This version of the task sheet is not available' }, 404) if path.blank?
 

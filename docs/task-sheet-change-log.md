@@ -28,7 +28,7 @@ Students do not see the history, the notes or any notification.
 |---|---|---|---|
 | POST | `/units/:unit_id/task_definitions/:task_def_id/task_sheet` | Convenor (`:add_task_def`) | New optional `change_note` (one line, 200 characters max) |
 | GET | `/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions` | Teaching staff (`:get_students`: tutors, convenors, admins, auditors) | Newest first: `version`, `note`, `uploaded_at`, `uploaded_by`, `current`, `has_file` |
-| GET | `/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions/:version` | Teaching staff (`:get_students`) | Streams that version's PDF |
+| GET | `/units/:unit_id/task_definitions/:task_def_id/task_sheet_versions/:version_number` | Teaching staff (`:get_students`) | Streams that version's PDF |
 
 In production, the version download is also listed in
 `PdfFileDownloadAuthorizationsController::ROUTES` with the same staff check,
