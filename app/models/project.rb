@@ -41,7 +41,7 @@ class Project < ApplicationRecord
   # Callbacks - methods called are private
   before_create :record_target_grade_change
   before_update :record_target_grade_change,
-                if: :will_save_change_to_target_grade?
+                if: -> { will_save_change_to_target_grade? || will_save_change_to_enrolled? }
   before_destroy :can_destroy?
 
   validates :grade_rationale, length: { maximum: 4095, allow_blank: true }

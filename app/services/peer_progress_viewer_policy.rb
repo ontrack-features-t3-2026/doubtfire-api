@@ -6,8 +6,8 @@
 class PeerProgressViewerPolicy
   def self.viewer_context_current?(snapshot:, viewer_project:, viewer_task:)
     project_current = viewer_project.persisted? &&
-                      viewer_project.updated_at.present? &&
-                      viewer_project.updated_at <= snapshot.calculated_at
+                      viewer_project.target_grade_changed_at.present? &&
+                      viewer_project.target_grade_changed_at <= snapshot.calculated_at
     task_current = !viewer_task.persisted? ||
                    (viewer_task.updated_at.present? &&
                      viewer_task.updated_at <= snapshot.calculated_at)

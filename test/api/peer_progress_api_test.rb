@@ -131,6 +131,23 @@ class PeerProgressApiTest < ActiveSupport::TestCase
     assert_nil body['unavailable_reason']
     assert_equal '', body['unavailable_message']
   end
+  test 'peer progress remains available after viewing own project' do
+    create_snapshot(
+      submitted_percentage: 60,
+      cohort_size: 25,
+      calculated_at: 1.minute.ago,
+      status_counts: safe_status_counts
+    )
+
+    request_as(@student, "/api/projects/#{@project.id}")
+    assert_equal 200, last_response.status, last_response.body
+
+    request_as(@student)
+
+    assert_equal 200, last_response.status, last_response.body
+    assert_nil last_response_body['unavailable_reason']
+    assert_equal 60.0, last_response_body['submitted_percentage']
+  end
 
   test 'excludes a submitted complete viewer before compact and detailed output' do
     viewer_task = create(

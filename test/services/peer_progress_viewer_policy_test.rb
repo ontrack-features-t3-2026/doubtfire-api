@@ -22,7 +22,7 @@ class PeerProgressViewerPolicyTest < ActiveSupport::TestCase
     end
   end
   ViewerProject = Struct.new(
-    :updated_at,
+    :target_grade_changed_at,
     :is_persisted,
     keyword_init: true
   ) do
@@ -112,10 +112,10 @@ class PeerProgressViewerPolicyTest < ActiveSupport::TestCase
     )
   end
 
-  test 'fails closed when project membership may have changed after snapshot' do
+  test 'fails closed when target grade changed after snapshot' do
     snapshot = valid_snapshot(calculated_at: 1.hour.ago)
     viewer_project = ViewerProject.new(
-      updated_at: snapshot.calculated_at + 1.minute,
+      target_grade_changed_at: snapshot.calculated_at + 1.minute,
       is_persisted: true
     )
 
@@ -176,7 +176,7 @@ class PeerProgressViewerPolicyTest < ActiveSupport::TestCase
 
   def viewer_project_for(snapshot)
     ViewerProject.new(
-      updated_at: snapshot.calculated_at - 1.minute,
+      target_grade_changed_at: snapshot.calculated_at - 1.minute,
       is_persisted: true
     )
   end
