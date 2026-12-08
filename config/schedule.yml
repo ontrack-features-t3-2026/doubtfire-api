@@ -21,7 +21,7 @@ refresh_moderation_feedback_timestamps:
   queue: parallel
 
 aggregate_peer_progress:
-  cron: "every day at 11:45pm"
+  cron: "0 * * * *"
   class: "AggregatePeerProgressJob"
   queue: parallel
 
