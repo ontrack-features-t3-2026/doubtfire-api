@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_111019) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_111018) do
   create_table "activity_types", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.string "name", null: false
     t.string "abbreviation", null: false
@@ -597,7 +597,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_111019) do
     t.datetime "updated_at", null: false
     t.index ["task_definition_id"], name: "index_peer_progress_snapshots_on_task_definition_id"
     t.index ["unit_id", "task_definition_id", "target_grade"], name: "idx_peer_progress_unit_task_grade", unique: true
-    t.index ["unit_id"], name: "index_peer_progress_snapshots_on_unit_id"
     t.check_constraint "json_valid(`status_counts`)", name: "status_counts"
   end
 

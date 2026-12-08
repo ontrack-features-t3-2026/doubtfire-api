@@ -4,7 +4,7 @@ class AddPeerProgressIndicator < ActiveRecord::Migration[8.0]
   def up
     create_table :peer_progress_snapshots,
                  options: 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci' do |t|
-      t.references :unit, null: false
+      t.references :unit, null: false, index: false
       t.references :task_definition, null: false
       t.integer :target_grade, null: false
 
@@ -41,12 +41,6 @@ class AddPeerProgressIndicator < ActiveRecord::Migration[8.0]
                :target_grade_changed_at,
                :datetime,
                default: -> { 'CURRENT_TIMESTAMP(6)' }
-
-    execute <<~SQL
-      UPDATE projects
-      SET target_grade_changed_at = UTC_TIMESTAMP()
-      WHERE target_grade_changed_at IS NULL
-    SQL
 
     change_column_null :projects,
                        :target_grade_changed_at,
