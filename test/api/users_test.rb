@@ -12,7 +12,7 @@ class UnitsTest < ActiveSupport::TestCase
   def assert_users_model_response(response_data, user_model, keys = nil)
     if keys.nil?
       keys = %w[id student_id email first_name last_name username nickname receive_task_notifications
-                receive_portfolio_notifications receive_feedback_notifications opt_in_to_research has_run_first_time_setup]
+                receive_portfolio_notifications receive_feedback_notifications opt_in_to_research display_peer_progress has_run_first_time_setup]
     end
 
     assert_json_matches_model(user_model, response_data, keys)
@@ -49,7 +49,7 @@ class UnitsTest < ActiveSupport::TestCase
     assert_equal expected_data.count, last_response_body.count
 
     # What are the keys we expect in the data that match the model - so we can check these
-    response_keys = %w[first_name last_name email student_id nickname receive_task_notifications receive_portfolio_notifications receive_feedback_notifications opt_in_to_research has_run_first_time_setup]
+    response_keys = %w[first_name last_name email student_id nickname receive_task_notifications receive_portfolio_notifications receive_feedback_notifications opt_in_to_research display_peer_progress has_run_first_time_setup]
 
     # Loop through all of the responses
     last_response_body.each do |data|
@@ -75,7 +75,7 @@ class UnitsTest < ActiveSupport::TestCase
     assert_equal 200, last_response.status
 
     # Check the returned details match as expected
-    response_keys = %w[first_name last_name email student_id nickname receive_task_notifications receive_portfolio_notifications receive_feedback_notifications opt_in_to_research has_run_first_time_setup]
+    response_keys = %w[first_name last_name email student_id nickname receive_task_notifications receive_portfolio_notifications receive_feedback_notifications opt_in_to_research display_peer_progress has_run_first_time_setup]
     assert_json_matches_model(expected_user, returned_user, response_keys)
   end
 
@@ -440,6 +440,38 @@ class UnitsTest < ActiveSupport::TestCase
     assert_equal 200, last_response.status
     assert_equal 'Asia/Shanghai', last_response_body['timezone']
     assert_not user.reload.auto_timezone
+  end
+
+  def test_put_update_own_display_peer_progress
+    user = FactoryBot.create(:user, :student)
+    add_auth_header_for(user: user)
+
+    put_json "/api/users/#{user.id}", { user: { display_peer_progress: false } }
+
+    assert_equal 200, last_response.status
+    assert_equal false, last_response_body['display_peer_progress']
+    assert_equal false, user.reload.display_peer_progress
+
+    put_json "/api/users/#{user.id}", { user: { nickname: 'Updated' } }
+
+    assert_equal 200, last_response.status
+    assert_equal false, user.reload.display_peer_progress
+
+    put_json "/api/users/#{user.id}", { user: { display_peer_progress: true } }
+
+    assert_equal 200, last_response.status
+    assert_equal true, last_response_body['display_peer_progress']
+    assert_equal true, user.reload.display_peer_progress
+
+    put_json "/api/users/#{user.id}", { user: { display_peer_progress: false } }
+    assert_equal 200, last_response.status
+    assert_equal false, user.reload.display_peer_progress
+
+    put_json "/api/users/#{user.id}", { user: { display_peer_progress: nil } }
+
+    assert_equal 200, last_response.status
+    assert_equal true, last_response_body['display_peer_progress']
+    assert_equal true, user.reload.display_peer_progress
   end
 
   def test_put_update_user_invalid_email
