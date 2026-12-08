@@ -60,7 +60,7 @@ class TaskPrioritizationService
           project: project,
           task_definition: task_definition,
           task: task,
-          due_date: effective_due_date(project, task_definition, task)&.to_date,
+          due_date: Webcal.end_date_for_task_definition(task_definition, task, project)&.to_date,
           blocked: blocked_by_prerequisite?(task_definition, tasks_by_definition)
         )
       end
@@ -92,17 +92,6 @@ class TaskPrioritizationService
       TaskStatus.assess_in_portfolio.id,
       TaskStatus.ready_for_feedback.id
     ]
-  end
-
-  def effective_due_date(project, task_definition, task)
-    return task.local_due_date if task
-
-    if project.unit.allow_flexible_dates
-      grade_target_date = task_definition.grade_target_date(project.target_grade.to_i)
-      return grade_target_date if grade_target_date
-    end
-
-    task_definition.target_date
   end
 
   def blocked_by_prerequisite?(task_definition, tasks_by_definition)
