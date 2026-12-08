@@ -3,17 +3,24 @@
 require 'test_helper'
 class TiiCheckProgressJobTest < ActiveSupport::TestCase
 
+  def test_peer_progress_is_scheduled_hourly
+    config = YAML.load_file(Rails.root.join('config/schedule.yml'))
+
+    assert_equal '0 * * * *', config.dig('aggregate_peer_progress', 'cron')
+  end
+
   def test_jobs_are_scheduled
     Sidekiq::Cron::Job.destroy_all!
     Sidekiq::Cron::Job.load_from_hash!(YAML.load_file(Rails.root.join('config/schedule.yml')))
-    assert_equal 13, Sidekiq::Cron::Job.all.count, Sidekiq::Cron::Job.all.map(&:name)
+    assert_equal 14, Sidekiq::Cron::Job.all.count, Sidekiq::Cron::Job.all.map(&:name)
 
-    Sidekiq::Cron::Job.all.each(&:enqueue!)
+    Sidekiq::Cron::Job.all.each(&:enqueue!) # rubocop:disable Rails/FindEach
     assert_equal 1, TiiRegisterWebHookJob.jobs.count
     assert_equal 1, TiiCheckProgressJob.jobs.count
     assert_equal 1, ClearAccessTokensJob.jobs.count
     assert_equal 1, RefreshModerationFeedbackTimestampsJob.jobs.count
     assert_equal 1, AggregateTaskCompletionStatsJob.jobs.count
+    assert_equal 1, AggregatePeerProgressJob.jobs.count
     assert_equal 1, PollCommunicationSetSchedulesJob.jobs.count
     assert_equal 1, NotifyDiscussTimeoutJob.jobs.count
     assert_equal 1, NotifyTaskDeadlinesJob.jobs.count
@@ -30,6 +37,7 @@ class TiiCheckProgressJobTest < ActiveSupport::TestCase
       ClearAccessTokensJob,
       RefreshModerationFeedbackTimestampsJob,
       AggregateTaskCompletionStatsJob,
+      AggregatePeerProgressJob,
       PollCommunicationSetSchedulesJob,
       NotifyDiscussTimeoutJob,
       NotifyTaskDeadlinesJob,

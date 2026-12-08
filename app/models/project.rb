@@ -39,6 +39,9 @@ class Project < ApplicationRecord
   has_many :shared_engagements, through: :engagement_projects, source: :engagement
 
   # Callbacks - methods called are private
+  before_create :record_target_grade_change
+  before_update :record_target_grade_change,
+                if: -> { will_save_change_to_target_grade? || will_save_change_to_enrolled? }
   before_destroy :can_destroy?
 
   validates :grade_rationale, length: { maximum: 4095, allow_blank: true }
@@ -751,6 +754,9 @@ class Project < ApplicationRecord
   end
 
   private
+  def record_target_grade_change
+    self.target_grade_changed_at = Time.current
+  end
 
   def can_destroy?
     return true if tutorial_enrolments.count == 0
