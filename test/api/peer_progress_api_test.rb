@@ -491,6 +491,22 @@ class PeerProgressApiTest < ActiveSupport::TestCase
     assert_peer_progress_not_found
   end
 
+  test 'allows a tutor enrolled as a student to access their own peer progress' do
+    @student.update!(role: Role.tutor)
+
+    create_snapshot(
+      submitted_percentage: 60,
+      cohort_size: 25,
+      status_counts: safe_status_counts
+    )
+
+    request_as(@student)
+
+    assert_equal 200, last_response.status, last_response.body
+    assert_equal 60.0, last_response_body['submitted_percentage']
+    assert_nil last_response_body['unavailable_reason']
+  end
+
   test 'allows authorised unit staff to preview whole cohort progress' do
     tutor = create(:user, :tutor)
     @unit.employ_staff(tutor, Role.tutor)
