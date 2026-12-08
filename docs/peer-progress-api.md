@@ -1,4 +1,4 @@
-# Student Peer Progress API
+# Peer Progress API
 
 ## Route and authorisation
 
@@ -10,6 +10,29 @@ must belong to that unit, be applicable to the student's target grade, and be
 released for that project. The browser cannot select a peer cohort.
 
 Every response has `Cache-Control: private, no-store`.
+
+## Staff preview endpoint
+
+`GET /api/units/:unit_id/task_definitions/:task_definition_id/peer_progress?target_grade=N`
+
+Staff access is controlled by the existing unit-level
+`download_stats` permission.
+
+The unit must be active, the task must belong to the unit,
+and the requested target grade must be valid and applicable.
+
+Unlike the student endpoint, staff previews use the whole
+cohort without subtracting an individual viewer.
+
+The same minimum cohort size, percentage quantisation,
+distribution privacy checks and snapshot freshness
+requirements apply.
+
+Staff previews are independent of the user's personal
+`display_peer_progress` preference.
+
+Users with a staff system role who are also enrolled as
+students can access their own student project's peer progress.
 
 ## HTTP 200 response contract
 
@@ -28,7 +51,7 @@ Authorised business states use the same allowlisted response shape:
 | `is_suppressed` | Boolean | No | The entire aggregate is hidden because the cohort is below the configured floor. |
 | `is_stale` | Boolean | No | The stored snapshot is older than the configured window. |
 | `is_feature_enabled` | Boolean | No | Whether the unit has enabled peer progress. |
-| `is_user_enabled` | Boolean | No | The authenticated user's saved `display_peer_progress` preference. |
+| `is_user_enabled` | Boolean | No | The user's saved `display_peer_progress` preference for student requests; always true for staff previews. |
 | `last_updated_at` | String | Yes | Snapshot time as UTC ISO 8601, or `null`. |
 | `unavailable_reason` | String | Yes | Safe machine reason when compact data is absent. |
 | `unavailable_message` | String | No | Empty on compact success; otherwise neutral user-facing copy. |
@@ -92,8 +115,9 @@ The 15 status entries are always ordered by canonical `TaskStatus` ID:
 A missing task row counts as `not_started`. Each enrolled project contributes
 to exactly one stored status for a task. Before any public calculation, the API
 subtracts the authenticated student's project, status, and upload contribution.
-All percentages therefore describe other students, never a cohort containing
-the viewer.
+For student requests, all percentages describe other students and exclude
+the viewer. Staff previews use the entire eligible cohort without viewer
+subtraction.
 
 ## Availability reasons
 
@@ -130,6 +154,8 @@ value return `is_suppressed: true` and no percentages or distribution. The
 configured minimum is a **remaining-peer** floor: with the default of 21, a
 stored cohort needs at least 22 active projects including the viewer. Empty and
 small peer cohorts use the same response state.
+For staff previews, the configured minimum applies to the whole cohort.
+With a minimum of 21, at least 21 eligible projects are required.
 
 Public percentages are independently rounded to the nearest 10 percentage
 points. With 21 remaining peers, a single compact bucket maps to at least two
@@ -167,10 +193,16 @@ Content-Type: application/json
 }
 ```
 
-When false, the peer-progress endpoint returns `is_user_enabled: false`, reason
+When false, the student peer-progress endpoint returns `is_user_enabled: false`, reason
 `user_disabled`, and no peer metrics. Saving `true` re-enables it.
 
-## Freshness and grade changes
+## Freshness, grade changes and enrolment changes
+
+Peer progress aggregation is scheduled hourly.
+
+The project timestamp is refreshed when either the target grade or
+enrolment status changes. Snapshots calculated before these changes
+remain unavailable until the next aggregation.
 
 `DF_PPI_STALE_AFTER_HOURS` must be a positive integer. A stale snapshot returns
 no metrics. Each project records `target_grade_changed_at`; a snapshot calculated
@@ -190,8 +222,10 @@ aggregation.
 
 - `200`: authorised normal, preference-off, disabled, suppressed, stale, or
   otherwise unavailable business state.
+- `403`: the authenticated user does not have the required unit-level
+  permission to access the staff preview endpoint.
 - `404`: the project/task cannot safely be exposed to this caller. Unknown IDs,
-  wrong ownership, wrong role, inactive enrolment/unit, unreleased tasks, and
+  wrong ownership, inactive enrolment/unit, unreleased tasks, and
   inapplicable tasks share the same message.
 - `419`: authentication failed through the existing OnTrack flow.
 - `503`: required peer-progress configuration is missing or invalid.
