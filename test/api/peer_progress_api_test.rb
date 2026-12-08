@@ -131,6 +131,7 @@ class PeerProgressApiTest < ActiveSupport::TestCase
     assert_nil body['unavailable_reason']
     assert_equal '', body['unavailable_message']
   end
+
   test 'peer progress remains available after viewing own project' do
     create_snapshot(
       submitted_percentage: 60,
@@ -488,6 +489,97 @@ class PeerProgressApiTest < ActiveSupport::TestCase
     request_as(tutor)
 
     assert_peer_progress_not_found
+  end
+
+  test 'allows authorised unit staff to preview whole cohort progress' do
+    tutor = create(:user, :tutor)
+    @unit.employ_staff(tutor, Role.tutor)
+
+    create_snapshot(
+      submitted_percentage: 50,
+      submitted_count: 10,
+      cohort_size: 20
+    )
+
+    request_as(tutor, staff_endpoint)
+
+    assert_equal 200, last_response.status, last_response.body
+    body = last_response_body
+    assert_peer_progress_response_contract(body)
+    assert_equal 50.0, body['submitted_percentage']
+    assert_equal false, body['is_suppressed']
+    assert_nil body['unavailable_reason']
+  end
+
+  test 'does not allow students to access staff preview' do
+    request_as(@student, staff_endpoint)
+
+    assert_equal 403, last_response.status
+    assert_private_no_store
+  end
+
+  test 'does not allow unrelated tutors to access staff preview' do
+    tutor = create(:user, :tutor)
+
+    request_as(tutor, staff_endpoint)
+
+    assert_equal 403, last_response.status
+    assert_private_no_store
+  end
+
+  test 'suppresses staff preview below the minimum cohort size' do
+    tutor = create(:user, :tutor)
+    @unit.employ_staff(tutor, Role.tutor)
+
+    create_snapshot(
+      submitted_percentage: 50,
+      cohort_size: 19
+    )
+
+    request_as(tutor, staff_endpoint)
+
+    assert_equal 200, last_response.status
+    body = last_response_body
+    assert_equal true, body['is_suppressed']
+    assert_nil body['submitted_percentage']
+    assert_nil body['status_distribution']
+    assert_equal 'insufficient_cohort', body['unavailable_reason']
+  end
+
+  test 'does not expose stale snapshots in staff preview' do
+    tutor = create(:user, :tutor)
+    @unit.employ_staff(tutor, Role.tutor)
+
+    create_snapshot(
+      submitted_percentage: 60,
+      cohort_size: 25,
+      calculated_at: 49.hours.ago
+    )
+
+    request_as(tutor, staff_endpoint)
+
+    assert_equal 200, last_response.status
+    body = last_response_body
+    assert_equal true, body['is_stale']
+    assert_nil body['submitted_percentage']
+    assert_nil body['status_distribution']
+    assert_equal 'stale', body['unavailable_reason']
+  end
+
+  test 'rejects an invalid target grade in staff preview' do
+    tutor = create(:user, :tutor)
+    @unit.employ_staff(tutor, Role.tutor)
+
+    request_as(tutor, staff_endpoint.sub('target_grade=1', 'target_grade=99'))
+
+    assert_peer_progress_not_found
+  end
+
+  test 'requires authentication for staff preview' do
+    get staff_endpoint
+
+    assert_equal 419, last_response.status
+    assert_private_no_store
   end
 
   test 'does not allow an unenrolled project' do
@@ -982,6 +1074,11 @@ class PeerProgressApiTest < ActiveSupport::TestCase
   def endpoint(project: @project, task_definition: @task_definition)
     "/api/projects/#{project.id}/task_def_id/" \
       "#{task_definition.id}/peer_progress"
+  end
+
+  def staff_endpoint
+    "/api/units/#{@unit.id}/task_definitions/" \
+      "#{@task_definition.id}/peer_progress?target_grade=1"
   end
 
   def request_as(user, path = endpoint)

@@ -4,6 +4,7 @@ require 'grape'
 
 class PeerProgressApi < Grape::API
   helpers AuthenticationHelpers
+  helpers AuthorisationHelpers
 
   UNAVAILABLE_MESSAGE = 'Peer progress is currently unavailable.'
   NOT_FOUND_MESSAGE = 'Peer progress is unavailable for this project or task.'
@@ -82,7 +83,12 @@ class PeerProgressApi < Grape::API
       )
     end
 
-    def peer_progress_payload(project:, task_definition:, **overrides)
+    def peer_progress_payload(
+      task_definition:, project: nil,
+      unit: project&.unit,
+      target_grade: project ? safe_target_grade(project) : nil,
+      **overrides
+    )
       state = {
         snapshot: nil,
         submitted_percentage: nil,
@@ -107,8 +113,8 @@ class PeerProgressApi < Grape::API
 
       {
         task_definition_id: task_definition.id,
-        unit_id: project.unit_id,
-        target_grade: safe_target_grade(project),
+        unit_id: unit.id,
+        target_grade: target_grade,
         submitted_percentage: state[:submitted_percentage],
         completed_percentage: state[:completed_percentage],
         status_distribution: state[:status_distribution],
@@ -124,7 +130,96 @@ class PeerProgressApi < Grape::API
         unavailable_message: state[:unavailable_message]
       }
     end
+  end
 
+  helpers do
+    def staff_peer_progress_result(unit:, task_definition:, target_grade:)
+      context = {
+        unit: unit,
+        task_definition: task_definition,
+        target_grade: target_grade,
+        is_user_enabled: true
+      }
+
+      unless unit.peer_progress_enabled?
+        return peer_progress_payload(
+          **context,
+          is_feature_enabled: false,
+          unavailable_reason: 'feature_disabled',
+          unavailable_message: PeerProgressApi::UNAVAILABLE_MESSAGE
+        )
+      end
+
+      snapshot = unit.peer_progress_snapshots.find_by(
+        task_definition_id: task_definition.id,
+        target_grade: target_grade
+      )
+
+      if snapshot.nil?
+        return peer_progress_payload(
+          **context,
+          unavailable_reason: 'snapshot_unavailable',
+          unavailable_message: PeerProgressApi::UNAVAILABLE_MESSAGE
+        )
+      end
+
+      minimum_cohort_size = minimum_cohort_size!
+      stale_after_hours = positive_integer_env!(
+        'DF_PPI_STALE_AFTER_HOURS'
+      )
+
+      is_stale = snapshot.calculated_at < stale_after_hours.hours.ago
+
+      if snapshot.cohort_size < minimum_cohort_size
+        return peer_progress_payload(
+          **context,
+          snapshot: snapshot,
+          is_suppressed: true,
+          is_stale: is_stale,
+          unavailable_reason: 'insufficient_cohort',
+          unavailable_message: PeerProgressApi::UNAVAILABLE_MESSAGE
+        )
+      end
+
+      if is_stale
+        return peer_progress_payload(
+          **context,
+          snapshot: snapshot,
+          is_stale: true,
+          unavailable_reason: 'stale',
+          unavailable_message: PeerProgressApi::UNAVAILABLE_MESSAGE
+        )
+      end
+
+      unless snapshot.submitted_count.is_a?(Integer) &&
+             snapshot.submitted_count.between?(0, snapshot.cohort_size) &&
+             PeerProgressDistributionPolicy.valid_status_counts?(
+               snapshot.status_counts,
+               cohort_size: snapshot.cohort_size
+             )
+        return peer_progress_payload(
+          **context,
+          snapshot: snapshot,
+          unavailable_reason: 'aggregation_incomplete',
+          unavailable_message: PeerProgressApi::UNAVAILABLE_MESSAGE
+        )
+      end
+
+      metrics = PeerProgressViewerPolicy.public_metrics(
+        cohort_size: snapshot.cohort_size,
+        submitted_count: snapshot.submitted_count,
+        status_counts: snapshot.status_counts.transform_keys(&:to_s)
+      )
+
+      peer_progress_payload(
+        **context,
+        snapshot: snapshot,
+        **metrics
+      )
+    end
+  end
+
+  helpers do
     def peer_progress_result(project:, task_definition:)
       unit = project.unit
 
@@ -263,8 +358,6 @@ class PeerProgressApi < Grape::API
              desc: 'The task definition ID'
   end
   get '/projects/:id/task_def_id/:task_definition_id/peer_progress' do
-    peer_progress_not_found! if current_user.role.id != Role.student_id
-
     project = Project.for_user(current_user, false)
                      .includes(:unit)
                      .find_by(id: params[:id])
@@ -290,6 +383,43 @@ class PeerProgressApi < Grape::API
     present peer_progress_result(
       project: project,
       task_definition: task_definition
+    ), with: Grape::Presenters::Presenter
+  end
+
+  desc 'Get anonymous task-level peer progress for authorised unit staff',
+       tags: ['peer_progress'],
+       summary: 'Preview task-level peer progress'
+  params do
+    requires :unit_id, type: Integer
+    requires :task_definition_id, type: Integer
+    requires :target_grade, type: Integer
+  end
+  get '/units/:unit_id/task_definitions/:task_definition_id/peer_progress' do
+    unit = Unit.find_by(id: params[:unit_id])
+    peer_progress_not_found! if unit.nil?
+
+    unless authorise?(current_user, unit, :download_stats)
+      error!({ error: 'Not authorised to view peer progress' }, 403)
+    end
+
+    peer_progress_not_found! unless unit.active?
+
+    task_definition = unit.task_definitions.find_by(
+      id: params[:task_definition_id]
+    )
+    peer_progress_not_found! if task_definition.nil?
+
+    target_grade = params[:target_grade]
+    unless target_grade >= 0 &&
+           unit.grade_value?(target_grade) &&
+           target_grade >= task_definition.target_grade
+      peer_progress_not_found!
+    end
+
+    present staff_peer_progress_result(
+      unit: unit,
+      task_definition: task_definition,
+      target_grade: target_grade
     ), with: Grape::Presenters::Presenter
   end
 end
