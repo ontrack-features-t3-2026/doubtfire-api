@@ -27,6 +27,7 @@ class AggregatePeerProgressJob
       "#{e.class.name}"
 
     logger.error(failure_message)
+    logger.error(Array(e.backtrace).first(10).join("\n"))
     raise AggregationError, failure_message, cause: nil
   end
 

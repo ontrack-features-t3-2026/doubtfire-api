@@ -145,15 +145,18 @@ class AggregatePeerProgressJobTest < ActiveSupport::TestCase
     failure_message =
       "Peer progress aggregation failed for unit_id=#{@active_unit.id}: " \
       'StandardError'
+
+    backtrace = Array.new(12) { |i| "example.rb:#{i + 1}" }
     logger = Minitest::Mock.new
     logger.expect(:info, nil, [start_log])
     logger.expect(:error, nil, [failure_message])
+    logger.expect(:error, nil, [backtrace.first(10).join("\n")])
     job = AggregatePeerProgressJob.new
 
     PeerProgressAggregationService.stub(
       :call,
       lambda do |**_kwargs|
-        raise StandardError, sensitive_message
+        raise StandardError, sensitive_message, backtrace
       end
     ) do
       error = assert_raises(AggregatePeerProgressJob::AggregationError) do
