@@ -159,6 +159,7 @@ class Task < ApplicationRecord
   has_many :test_attempts, dependent: :destroy
   has_many :session_activities, dependent: :destroy
   has_many :notifications, dependent: :destroy
+  has_many :marking_criterion_results, dependent: :destroy, inverse_of: :task
 
   delegate :unit, to: :project
   delegate :student, to: :project
@@ -810,6 +811,11 @@ class Task < ApplicationRecord
           return nil
         end
 
+        if status == TaskStatus.complete && (criteria_error = marking_criteria_error)
+          errors.add(:base, criteria_error)
+          return nil
+        end
+
         if transition_feedback_check_required?(check_feedback, system_transition)
           if status == TaskStatus.complete && !has_manual_feedback_since_first_ready_for_feedback?
             errors.add(:task_status, "cannot be moved to '#{status.name}' until feedback has been given")
@@ -882,6 +888,45 @@ class Task < ApplicationRecord
     end
 
     true
+  end
+
+  # Marking criteria this task has not been rated against yet (none when the rubric is not required).
+  def unrated_marking_criteria
+    return MarkingCriterion.none unless task_definition.requires_marking_criteria?
+
+    task_definition.marking_criteria.where.not(id: marking_criterion_results.select(:marking_criterion_id))
+  end
+
+  def marking_criteria_error
+    missing = unrated_marking_criteria.count
+    return nil if missing.zero?
+
+    "Rate every marking criterion before marking this task complete (#{missing} not rated yet)."
+  end
+
+  # Save a tutor's ratings. ratings = [{ marking_criterion_id:, level: }, ...]
+  # A partial set is allowed, so tutors can save as they read. For a group task the
+  # ratings are copied to every member's task, the same way a status change is.
+  def save_marking_criterion_results(ratings, assessor)
+    criteria = task_definition.marking_criteria.index_by(&:id)
+    # Same set of tasks a group status change is copied to (see GroupSubmission#propagate_transition)
+    target_tasks = (group_task? && ensured_group_submission&.tasks&.to_a) || [self]
+
+    Task.transaction do
+      target_tasks.each do |target_task|
+        ratings.each do |rating|
+          criterion = criteria[rating[:marking_criterion_id].to_i]
+          raise ActiveRecord::RecordNotFound, "Marking criterion #{rating[:marking_criterion_id]} is not part of this task" if criterion.nil?
+
+          result = target_task.marking_criterion_results.find_or_initialize_by(marking_criterion: criterion)
+          result.level = rating[:level]
+          result.assessor = assessor
+          result.save!
+        end
+      end
+    end
+
+    marking_criterion_results.reload
   end
 
   def has_discussed_in_class_comment?

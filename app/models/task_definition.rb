@@ -21,7 +21,8 @@ class TaskDefinition < ApplicationRecord
       :create_task_prerequisite,
       :get_discussion_prompt,
       :create_discussion_prompt,
-      :manage_overseer_steps
+      :manage_overseer_steps,
+      :manage_marking_criteria
     ]
 
     admin_role_permissions = [
@@ -33,7 +34,8 @@ class TaskDefinition < ApplicationRecord
       :create_task_prerequisite,
       :get_discussion_prompt,
       :create_discussion_prompt,
-      :manage_overseer_steps
+      :manage_overseer_steps,
+      :manage_marking_criteria
     ]
 
     tutor_role_permissions = [
@@ -93,6 +95,8 @@ class TaskDefinition < ApplicationRecord
            dependent: :destroy
 
   has_many :discussion_prompts, dependent: :destroy
+
+  has_many :marking_criteria, -> { order(:position, :id) }, dependent: :destroy, inverse_of: :task_definition
 
   serialize :upload_requirements, coder: JSON
 
@@ -276,7 +280,21 @@ class TaskDefinition < ApplicationRecord
       )
     end
 
+    marking_criteria.each do |criterion|
+      new_td.marking_criteria.create!(
+        title: criterion.title,
+        description: criterion.description,
+        position: criterion.position
+      )
+    end
+
     new_td
+  end
+
+  # True when tutors must rate every marking criterion before signing a task off as complete.
+  # A task with the switch on but no criteria yet has nothing to rate, so it is not blocked.
+  def requires_marking_criteria?
+    marking_criteria_enabled && marking_criteria.exists?
   end
 
   # Map a date to the same week and day in another unit
