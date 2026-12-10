@@ -290,6 +290,43 @@ class MarkingCriteriaApiTest < ActiveSupport::TestCase
     assert_equal 403, last_response.status
   end
 
+  # --- Staff overview of every rating a student has had -----------------------------------
+
+  def test_staff_see_every_rating_across_the_unit
+    second_task = FactoryBot.create(:task_definition, unit: @unit)
+    first = enable_with_criteria(2)
+    second = enable_with_criteria(1, second_task)
+
+    add_auth_header_for(user: @tutor)
+    put_json results_url, { results: [{ marking_criterion_id: first[0].id, level: 'good' },
+                                      { marking_criterion_id: first[1].id, level: 'excellent' }] }
+    put_json results_url(@project, second_task), { results: [{ marking_criterion_id: second[0].id, level: 'good' }] }
+
+    [@tutor, @convenor].each do |staff|
+      add_auth_header_for(user: staff)
+      get "/api/projects/#{@project.id}/marking_criteria_results"
+
+      assert_equal 200, last_response.status, last_response_body
+      assert_equal %w[excellent good good], last_response_body.map { |r| r['level'] }.sort
+      rating = last_response_body.find { |r| r['marking_criterion_id'] == second[0].id }
+      assert_equal second_task.id, rating['task_definition_id']
+      assert_equal second_task.abbreviation, rating['task_abbreviation']
+      assert_equal 'Criterion 1', rating['criterion_title']
+    end
+  end
+
+  def test_students_cannot_use_the_staff_overview
+    criterion = enable_with_criteria(1).first
+    add_auth_header_for(user: @tutor)
+    put_json results_url, { results: [{ marking_criterion_id: criterion.id, level: 'good' }] }
+
+    [@student, FactoryBot.create(:user, :student)].each do |user|
+      add_auth_header_for(user: user)
+      get "/api/projects/#{@project.id}/marking_criteria_results"
+      assert_equal 403, last_response.status
+    end
+  end
+
   def test_deleting_a_criterion_removes_its_ratings
     criterion = enable_with_criteria(1).first
     task = @project.task_for_task_definition(@task_definition)

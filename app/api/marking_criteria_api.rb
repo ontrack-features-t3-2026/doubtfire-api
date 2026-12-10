@@ -126,6 +126,27 @@ class MarkingCriteriaApi < Grape::API
     end
   end
 
+  desc "Get every marking criteria rating a student has had in the unit, for the staff overview"
+  params do
+    requires :project_id, type: Integer, desc: 'The student project'
+  end
+  get '/projects/:project_id/marking_criteria_results' do
+    project = Project.find(params[:project_id])
+
+    # Staff only: students see their ratings task by task, once each task is complete.
+    unless authorise? current_user, project, :assess
+      error!({ error: 'Not authorised to view this student\'s ratings' }, 403)
+    end
+
+    results = MarkingCriterionResult
+              .joins(:task)
+              .where(tasks: { project_id: project.id })
+              .includes(marking_criterion: :task_definition)
+              .order(:updated_at)
+
+    present results, with: Entities::MarkingCriterionRatingEntity
+  end
+
   desc "Save a tutor's marking criteria ratings for a task (all or some of the criteria)"
   params do
     requires :project_id, type: Integer, desc: 'The student project'
