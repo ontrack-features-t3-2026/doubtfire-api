@@ -71,6 +71,7 @@ class ApiRoot < Grape::API
   mount Submission::PortfolioEvidenceApi
   mount Submission::BatchTaskApi
   mount TaskCommentsApi
+  mount TaskAnnotationsApi
   mount TaskDefinitionsApi
   mount TasksApi
   mount Similarity::TaskSimilarityApi

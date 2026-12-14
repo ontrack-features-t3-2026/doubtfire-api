@@ -147,6 +147,7 @@ class Task < ApplicationRecord
   has_one :overflow_task_claim, dependent: :destroy
 
   has_many :comments, class_name: 'TaskComment', dependent: :destroy, inverse_of: :task
+  has_many :annotations, class_name: 'TaskAnnotation', dependent: :destroy, inverse_of: :task
   has_many :comment_read_cursors, dependent: :destroy, inverse_of: :task
   has_many :task_similarities, class_name: 'TaskSimilarity', dependent: :destroy, inverse_of: :task
   has_many :reverse_jplag_similarities, class_name: 'JplagTaskSimilarity', dependent: :destroy, inverse_of: :other_task, foreign_key: 'other_task_id'
@@ -950,7 +951,12 @@ class Task < ApplicationRecord
 
     feedback_comments = feedback_comments.where('created_at >= ?', first_ready_for_feedback_at) if first_ready_for_feedback_at
 
-    feedback_comments.where.not("COALESCE(comment, '') LIKE ?", '**Automated Message:%').exists?
+    return true if feedback_comments.where.not("COALESCE(comment, '') LIKE ?", '**Automated Message:%').exists?
+
+    # Annotating the submission counts as feedback too.
+    staff_annotations = TaskAnnotation.where(task_id: annotation_task_ids, user_id: unit.staff.select(:user_id))
+    staff_annotations = staff_annotations.where('created_at >= ?', first_ready_for_feedback_at) if first_ready_for_feedback_at
+    staff_annotations.exists?
   end
 
   def has_recent_manual_feedback_from_tutor?(tutor)
@@ -959,7 +965,36 @@ class Task < ApplicationRecord
       .where(user: tutor)
       .where('created_at >= ?', 10.minutes.ago)
       .where.not("COALESCE(comment, '') LIKE ?", '**Automated Message:%')
-      .exists?
+      .exists? ||
+      TaskAnnotation.where(task_id: annotation_task_ids, user: tutor).where('created_at >= ?', 10.minutes.ago).exists?
+  end
+
+  # Annotations on the PDF this task has now. For a group task, every member's
+  # task shares one submission, so annotations made from any of them are shown.
+  def current_annotations
+    TaskAnnotation.where(task_id: annotation_task_ids)
+                  .for_upload(file_uploaded_at)
+                  .includes(:user)
+                  .order(:page, :y, :id)
+  end
+
+  def annotation_task_ids
+    group_submission.nil? ? [id] : group_submission.tasks.select(:id)
+  end
+
+  # Tells the student, through the task conversation, that annotations were added.
+  def add_annotation_comment(user, count)
+    return nil if count <= 0
+
+    ensured_group_submission if group_task? && group
+
+    comment = TaskAnnotationComment.new
+    comment.task = self
+    comment.user = user
+    comment.comment = "Added #{count} #{count == 1 ? 'annotation' : 'annotations'} to your submission. Open the Annotations tab to see #{count == 1 ? 'it' : 'them'}."
+    comment.recipient = project.student
+    comment.save!
+    comment
   end
 
   def grade_desc
