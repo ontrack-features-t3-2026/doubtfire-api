@@ -104,6 +104,7 @@ class UsersApi < Grape::API
       optional :receive_portfolio_notifications, type: Boolean, desc: 'Allow user to be sent portfolio notifications'
       optional :receive_feedback_notifications, type: Boolean, desc: 'Allow user to be sent feedback notifications'
       optional :opt_in_to_research, type: Boolean, desc: 'Allow user to opt in to research conducted by Doubtfire'
+      optional :display_peer_progress, type: Boolean, desc: 'Allow user to display peer progress'
       optional :has_run_first_time_setup, type: Boolean, desc: 'Whether or not user has run first-time setup'
       optional :timezone, type: String, desc: 'IANA timezone used to schedule the user\'s notifications'
       optional :auto_timezone, type: Boolean, desc: 'Whether the timezone follows the user\'s browser'
@@ -115,7 +116,7 @@ class UsersApi < Grape::API
     params[:receive_portfolio_notifications] = true if params.key?(:receive_portfolio_notifications) && params[:receive_portfolio_notifications].nil?
     params[:receive_portfolio_notifications] = true if params.key?(:receive_feedback_notifications) && params[:receive_feedback_notifications].nil?
     params[:receive_portfolio_notifications] = true if params.key?(:receive_task_notifications) && params[:receive_task_notifications].nil?
-
+    params[:user][:display_peer_progress] = true if params[:user].key?(:display_peer_progress) && params[:user][:display_peer_progress].nil?
     # can only modify if current_user.id is same as :id provided
     # (i.e., user wants to update their own data) or if update_user token
     if change_self || (authorise? current_user, User, :update_user)
@@ -141,6 +142,7 @@ class UsersApi < Grape::API
                                                       :receive_portfolio_notifications,
                                                       :receive_feedback_notifications,
                                                       :opt_in_to_research,
+                                                      :display_peer_progress,
                                                       :has_run_first_time_setup,
                                                       :timezone,
                                                       :auto_timezone,
