@@ -199,7 +199,11 @@ class TaskCommentsApi < Grape::API
       error!({ error: 'This comment type cannot be deleted' }, 403)
     end
 
-    task_comment.destroy
+    if task_comment.commentable.is_a?(SubmissionAnnotation)
+      task_comment.commentable.destroy
+    else
+      task_comment.destroy
+    end
 
     SessionTracker.record_assessment_activity(
       action: 'delete-comment',

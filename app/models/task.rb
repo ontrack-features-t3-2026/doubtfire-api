@@ -147,6 +147,7 @@ class Task < ApplicationRecord
   has_one :overflow_task_claim, dependent: :destroy
 
   has_many :comments, class_name: 'TaskComment', dependent: :destroy, inverse_of: :task
+  has_many :submission_annotations, dependent: :destroy
   has_many :comment_read_cursors, dependent: :destroy, inverse_of: :task
   has_many :task_similarities, class_name: 'TaskSimilarity', dependent: :destroy, inverse_of: :task
   has_many :reverse_jplag_similarities, class_name: 'JplagTaskSimilarity', dependent: :destroy, inverse_of: :other_task, foreign_key: 'other_task_id'
@@ -689,6 +690,14 @@ class Task < ApplicationRecord
     return submission_histories unless group_submission
 
     SubmissionHistory.where(task_id: group_submission.tasks.select(:id))
+  end
+
+  def current_submission_version
+    latest_timestamp = related_submission_histories.order(submission_timestamp: :desc).pick(:submission_timestamp)
+    return latest_timestamp if latest_timestamp.present?
+    return file_uploaded_at.utc.iso8601(6) if file_uploaded_at.present?
+
+    'current'
   end
 
   def student_participant_ids
@@ -1763,50 +1772,66 @@ class Task < ApplicationRecord
 
       converted_word_documents = convert_word_documents_to_pdf
 
-      tac = TaskAppController.new
-      tac.init(self, false)
-
-      begin
-        pdf_text = tac.make_pdf
-      rescue => e
-        # Try again...
-        # Without newpax
-        # Ensure latex aux file is removed
-        # Dir.glob(Rails.root.join('tmp/rails-latex/**/input.aux')).each { |f| File.delete(f) }
-
-        tac2 = TaskAppController.new
-        tac2.init(self, true)
-
-        begin
-          pdf_text = tac2.make_pdf
-        rescue => e2
-          logger.error "Failed to create PDF for task #{log_details}. Error: #{e.message}"
-
-          log_file = e.message.scan(/\/.*\.log/).first
-          if log_file && File.exist?(log_file)
-            log_message = File.read(log_file)
-
-            # puts "log file is ... #{log_file}"
-            if log_to_stdout
-              # puts "exists"
-              begin
-                # rubocop:disable Rails/Output
-                puts "--- Latex Log ---\n"
-                puts log_message
-                puts "---    End    ---\n\n"
-                # rubocop:enable Rails/Output
-              rescue
-              end
-            end
+      if ENV['LATEX_CONTAINER_NAME'].blank? && Rails.env.development?
+        in_process_dir = student_work_dir(:in_process, false)
+        submitted_pdfs = in_process_dir ? Dir.glob(File.join(in_process_dir, '*.pdf')).sort : []
+        if submitted_pdfs.any?
+          FileUtils.mkdir_p(File.dirname(final_pdf_path))
+          if submitted_pdfs.one?
+            FileUtils.cp(submitted_pdfs.first, final_pdf_path)
+          else
+            raise 'Failed to combine PDFs with qpdf' unless system('qpdf', '--empty', '--pages', *submitted_pdfs, '--', final_pdf_path)
           end
-
-          raise LatexError.new(log_message), 'Failed to convert your submission to PDF. Check code files submitted for invalid characters, that documents are valid PDFs or DOCX files, images are valid, and zip files are valid.'
+          pdf_created_without_latex = true
         end
       end
 
-      # Save the file... now using the full path!
-      File.open(final_pdf_path, 'w') do |fout|
-        fout.puts pdf_text
+      unless pdf_created_without_latex
+        tac = TaskAppController.new
+        tac.init(self, false)
+
+        begin
+          pdf_text = tac.make_pdf
+        rescue => e
+          # Try again...
+          # Without newpax
+          # Ensure latex aux file is removed
+          # Dir.glob(Rails.root.join('tmp/rails-latex/**/input.aux')).each { |f| File.delete(f) }
+
+          tac2 = TaskAppController.new
+          tac2.init(self, true)
+
+          begin
+            pdf_text = tac2.make_pdf
+          rescue => e2
+            logger.error "Failed to create PDF for task #{log_details}. Error: #{e.message}"
+
+            log_file = e.message.scan(/\/.*\.log/).first
+            if log_file && File.exist?(log_file)
+              log_message = File.read(log_file)
+
+              # puts "log file is ... #{log_file}"
+              if log_to_stdout
+                # puts "exists"
+                begin
+                  # rubocop:disable Rails/Output
+                  puts "--- Latex Log ---\n"
+                  puts log_message
+                  puts "---    End    ---\n\n"
+                  # rubocop:enable Rails/Output
+                rescue
+                end
+              end
+            end
+
+            raise LatexError.new(log_message), 'Failed to convert your submission to PDF. Check code files submitted for invalid characters, that documents are valid PDFs or DOCX files, images are valid, and zip files are valid.'
+          end
+        end
+
+        # Save the file... now using the full path!
+        File.open(final_pdf_path, 'w') do |fout|
+          fout.puts pdf_text
+        end
       end
 
       FileHelper.compress_pdf(final_pdf_path)

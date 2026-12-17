@@ -65,7 +65,7 @@ class TaskComment < ApplicationRecord
   end
 
   def serialize(user)
-    {
+    data = {
       id: self.id,
       comment: self.comment,
       has_attachment: ["audio", "image", "pdf", "document"].include?(self.content_type),
@@ -90,6 +90,12 @@ class TaskComment < ApplicationRecord
       created_at: self.created_at,
       recipient_read_time: self.time_read_by(self.recipient),
     }
+
+    if commentable.is_a?(SubmissionAnnotation)
+      data[:annotation] = commentable.annotation_summary
+    end
+
+    data
   end
 
   def advance_read_cursor(user)
