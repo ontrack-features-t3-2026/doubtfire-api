@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_05_110000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_17_000001) do
   create_table "activity_types", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.string "name", null: false
     t.string "abbreviation", null: false
@@ -1187,6 +1187,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_05_110000) do
     t.string "timezone", limit: 64
     t.boolean "auto_timezone", default: true, null: false
     t.boolean "observe_all_units", default: false, null: false
+    t.string "theme_preference", default: "system", null: false
+    t.string "text_size", default: "medium", null: false
+    t.boolean "dyslexia_font", default: false, null: false
+    t.boolean "high_contrast", default: false, null: false
+    t.boolean "reduced_motion", default: false, null: false
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["login_id"], name: "index_users_on_login_id", unique: true
     t.index ["role_id"], name: "index_users_on_role_id"

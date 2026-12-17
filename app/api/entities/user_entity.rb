@@ -14,6 +14,11 @@ module Entities
     expose :has_run_first_time_setup, unless: :minimal
     expose :timezone, unless: :minimal
     expose :auto_timezone, unless: :minimal
+    expose :theme_preference, unless: :minimal
+    expose :text_size, unless: :minimal
+    expose :dyslexia_font, unless: :minimal
+    expose :high_contrast, unless: :minimal
+    expose :reduced_motion, unless: :minimal
 
     expose :accepted_tii_eula, unless: :minimal, if: ->(user, options) { TurnItIn.enabled? } do |user, options|
       if TiiActionFetchFeaturesEnabled.eula_required?

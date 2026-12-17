@@ -107,6 +107,11 @@ class UsersApi < Grape::API
       optional :has_run_first_time_setup, type: Boolean, desc: 'Whether or not user has run first-time setup'
       optional :timezone, type: String, desc: 'IANA timezone used to schedule the user\'s notifications'
       optional :auto_timezone, type: Boolean, desc: 'Whether the timezone follows the user\'s browser'
+      optional :theme_preference, type: String, values: User::THEME_PREFERENCES, desc: 'Display theme preference'
+      optional :text_size, type: String, values: User::TEXT_SIZES, desc: 'Display text size preference'
+      optional :dyslexia_font, type: Boolean, desc: 'Enable dyslexia-friendly font'
+      optional :high_contrast, type: Boolean, desc: 'Enable high contrast mode'
+      optional :reduced_motion, type: Boolean, desc: 'Enable reduced motion mode'
     end
   end
   put '/users/:id' do
@@ -144,7 +149,12 @@ class UsersApi < Grape::API
                                                       :has_run_first_time_setup,
                                                       :timezone,
                                                       :auto_timezone,
-                                                      :observe_all_units
+                                                      :observe_all_units,
+                                                      :theme_preference,
+                                                      :text_size,
+                                                      :dyslexia_font,
+                                                      :high_contrast,
+                                                      :reduced_motion
                                                     )
 
       user.role = Role.student if user.role.nil?

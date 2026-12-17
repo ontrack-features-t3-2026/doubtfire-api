@@ -19,6 +19,12 @@ class User < ApplicationRecord
 
   include UserTiiModule
 
+  THEME_PREFERENCES = %w[light dark system].freeze
+  TEXT_SIZES = %w[small medium large extra_large].freeze
+
+  validates :theme_preference, inclusion: { in: THEME_PREFERENCES }, allow_nil: false
+  validates :text_size, inclusion: { in: TEXT_SIZES }, allow_nil: false
+
   after_update :move_files_on_username_change, if: :saved_change_to_username?
   after_update :refresh_notification_schedule, if: :saved_change_to_timezone?
 
