@@ -9,7 +9,17 @@ class ExtensionComment < TaskComment
     json[:weeks_requested] = extension_weeks
     json[:extension_response] = extension_response
     json[:task_status] = task.status
+    if user == project.student || %i[tutor convenor admin].include?(project.user_role(user))
+      json[:previous_request_count] = previous_request_count
+    end
     json
+  end
+
+  def previous_request_count
+    ExtensionComment.joins(:task)
+                    .where(tasks: { project_id: project.id }, user_id: project.user_id)
+                    .where('task_comments.id < ?', id)
+                    .count
   end
 
   def assessed?

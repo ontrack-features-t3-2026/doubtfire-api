@@ -2869,7 +2869,14 @@ class Unit < ApplicationRecord
   #
   # Return all tasks from the database for this unit and given user
   #
-  def get_all_tasks_for(user, my_tutorials_only = false)
+  def get_all_tasks_for(user, my_tutorials_only = false, submitted_extensions_only: false)
+    # Inbox requests become actionable once there is a submission. Explorer
+    # still needs every request, including those made before the first upload.
+    extension_filter = if submitted_extensions_only
+                         " AND (task_comments.type IS NULL OR task_comments.type <> 'ExtensionComment' OR tasks.submission_date IS NOT NULL)"
+                       else
+                         ''
+                       end
     staff_attention = TaskComment.attention_audiences.fetch('staff')
     unread_comment = '(COALESCE(crc.last_read_comment_id, 0) < task_comments.id ' \
                      'AND COALESCE(tutor_crc.last_read_comment_id, 0) < task_comments.id ' \
@@ -2890,7 +2897,7 @@ class Unit < ApplicationRecord
                 "AND (task_comments.attention_audience IS NULL OR task_comments.attention_audience = #{staff_attention}) " \
                 "AND (task_comments.type IS NULL OR task_comments.type <> 'TaskStatusComment') " \
                 "AND (task_comments.content_type IS NULL OR (task_comments.content_type <> 'plan' " \
-                "AND task_comments.content_type <> 'discussed_in_class'))"
+                "AND task_comments.content_type <> 'discussed_in_class'))#{extension_filter}"
               ).
               joins("LEFT JOIN task_pins ON task_pins.task_id = tasks.id AND task_pins.user_id = #{user.id}").
               joins("LEFT JOIN (#{similarity_stats}) task_similarity_stats ON task_similarity_stats.task_id = tasks.id").
@@ -2969,7 +2976,7 @@ class Unit < ApplicationRecord
     inbox_date = "CASE WHEN task_statuses.id = #{TaskStatus.ready_for_feedback.id} " \
                  "THEN COALESCE(submission_date, #{oldest_unread_comment_at}) " \
                  "ELSE COALESCE(#{oldest_unread_comment_at}, submission_date) END"
-    get_all_tasks_for(user, my_students_only)
+    get_all_tasks_for(user, my_students_only, submitted_extensions_only: true)
       .select(Arel.sql("#{inbox_date} AS waiting_since"))
       .having("task_statuses.id IN (:ids) OR COUNT(task_pins.task_id) > 0 OR SUM(case when #{unread_comment} AND task_comments.id IS NOT NULL then COALESCE(task_similarity_stats.similarity_count, 1) else 0 end) > 0", ids: [TaskStatus.ready_for_feedback, TaskStatus.need_help])
       .order(Arel.sql("pinned DESC, #{inbox_date} ASC, task_definition_id ASC, tasks.id ASC"))
