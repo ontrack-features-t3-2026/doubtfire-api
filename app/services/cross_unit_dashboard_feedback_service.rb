@@ -27,7 +27,7 @@ class CrossUnitDashboardFeedbackService
                     .distinct
                     .pluck('tasks.id', 'tasks.group_submission_id')
 
-    feedback_task_ids = feedback_rows.map(&:first).to_set
+    feedback_task_ids = feedback_rows.to_set(&:first)
     feedback_group_ids = feedback_rows.map(&:last).compact.to_set
 
     task_rows.to_h do |task_id, group_id|
