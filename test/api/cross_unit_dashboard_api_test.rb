@@ -125,6 +125,6 @@ class CrossUnitDashboardApiTest < ActiveSupport::TestCase
   def test_requires_authentication
     get '/api/dashboard/projects'
 
-    assert_includes [401, 403], last_response.status
+    assert_equal 419, last_response.status
   end
 end
