@@ -8,8 +8,12 @@ module Entities
 
     expose :unit, using: CrossUnitDashboardUnitEntity
 
-    expose :tasks, using: TaskEntity do |project, options|
-      project.task_details_for_shallow_serializer(options[:user])
+    expose :tasks, using: CrossUnitDashboardTaskEntity do |project, options|
+      feedback = CrossUnitDashboardFeedbackService.call(project)
+
+      project.task_details_for_shallow_serializer(options[:user]).map do |task|
+        task.merge(has_feedback: feedback[task[:id]])
+      end
     end
   end
 end

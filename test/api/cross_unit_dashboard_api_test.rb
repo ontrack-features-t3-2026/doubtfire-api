@@ -127,4 +127,104 @@ class CrossUnitDashboardApiTest < ActiveSupport::TestCase
 
     assert_equal 419, last_response.status
   end
+
+  def test_reports_manual_staff_feedback
+    project = FactoryBot.create(:project)
+    task = project.task_for_task_definition(project.unit.task_definitions.first)
+    tutor = project.unit.main_convenor_user
+
+    add_auth_header_for(user: project.student)
+
+    get '/api/dashboard/projects'
+    assert_equal 200, last_response.status
+    assert_equal false, dashboard_task_feedback(task)
+
+    task.add_text_comment(project.student, 'Student question')
+
+    get '/api/dashboard/projects'
+    assert_equal 200, last_response.status
+    assert_equal false, dashboard_task_feedback(task)
+
+    task.add_text_comment(tutor, '**Automated Message:** Automated feedback')
+
+    get '/api/dashboard/projects'
+    assert_equal 200, last_response.status
+    assert_equal false, dashboard_task_feedback(task)
+
+    task.add_text_comment(tutor, 'Manual tutor feedback')
+
+    get '/api/dashboard/projects'
+    assert_equal 200, last_response.status
+    assert_equal true, dashboard_task_feedback(task)
+
+    task.mark_comments_as_read(project.student, task.all_comments)
+
+    get '/api/dashboard/projects'
+    assert_equal 200, last_response.status
+    assert_equal true, dashboard_task_feedback(task)
+  end
+
+  def test_includes_shared_group_feedback
+    unit = FactoryBot.create(
+      :unit,
+      group_sets: 1,
+      groups: [{ gs: 0, students: 2 }],
+      group_tasks: [{ idx: 0, gs: 0 }]
+    )
+
+    definition = unit.task_definitions.first
+    projects = unit.groups.first.projects.to_a
+    first_task = projects.first.task_for_task_definition(definition)
+    second_task = projects.second.task_for_task_definition(definition)
+    tutor = projects.first.tutor_for(definition)
+
+    first_task.add_text_comment(tutor, 'Feedback for the group')
+
+    add_auth_header_for(user: projects.second.student)
+
+    get '/api/dashboard/projects'
+
+    assert_equal 200, last_response.status
+    assert_equal true, dashboard_task_feedback(second_task)
+  end
+
+  def test_excludes_feedback_from_unrelated_projects
+    project = FactoryBot.create(:project)
+    other_project = FactoryBot.create(:project, unit: project.unit)
+
+    definition = project.unit.task_definitions.first
+    task = project.task_for_task_definition(definition)
+    other_task = other_project.task_for_task_definition(definition)
+
+    other_task.add_text_comment(
+      project.unit.main_convenor_user,
+      'Feedback for another student'
+    )
+
+    add_auth_header_for(user: project.student)
+
+    get '/api/dashboard/projects'
+
+    assert_equal 200, last_response.status
+    assert_equal false, dashboard_task_feedback(task)
+  end
+
+  private
+
+  def dashboard_task_feedback(task)
+    project_data = last_response_body.find do |project|
+      project['id'] == task.project_id
+    end
+
+    assert_not_nil project_data
+
+    task_data = project_data['tasks'].find do |entry|
+      entry['id'] == task.id
+    end
+
+    assert_not_nil task_data
+    assert task_data.key?('has_feedback')
+
+    task_data['has_feedback']
+  end
 end
