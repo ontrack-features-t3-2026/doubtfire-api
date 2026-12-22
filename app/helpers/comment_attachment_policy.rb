@@ -12,6 +12,13 @@ module CommentAttachmentPolicy
     { id: 'audio', name: 'Audio', extensions: %w[wav ogg mp3 mp4 webm aac pcm aiff flac wma alac], mime_types: %w[audio/ video/webm application/ogg], preview: 'audio' }
   ].freeze
 
+  # Staff video feedback (screen and voice). Kept out of CATEGORIES, so it isn't offered under
+  # "Attach a file", and only used when the upload says attachment_kind=video: a screen
+  # recording and a voice recording can both be .webm, and audio is converted to .wav.
+  # The five minute recording limit is set by the web recorder.
+  VIDEO_MAX_BYTES = MAX_BYTES # Exclusive.
+  VIDEO_CATEGORY = { id: 'video', name: 'Video', extensions: %w[mp4 webm], mime_types: %w[video/mp4 video/webm], preview: 'video' }.freeze
+
   def self.category(filename)
     extension = File.extname(filename.to_s).downcase.delete_prefix('.')
     CATEGORIES.find { |item| item[:extensions].include?(extension) }
@@ -53,6 +60,20 @@ module CommentAttachmentPolicy
 
     Rails.logger.debug('Uploaded file is accepted')
     { accepted: true, msg: 'success', category: category[:id] }
+  end
+
+  def self.validate_video(file)
+    path = file['tempfile'].path
+    filename = file['filename'] || file[:filename]
+    extension = File.extname(filename.to_s).downcase.delete_prefix('.')
+    return rejected('UPLOAD_EMPTY', 'Attachment is empty.', file) unless File.size?(path)
+    return rejected('UPLOAD_TOO_LARGE', 'Video must be smaller than 30 MB.', file) if File.size(path) >= VIDEO_MAX_BYTES
+    return rejected('UPLOAD_EXTENSION_NOT_ALLOWED', 'Video must be an MP4 or WebM file.', file) unless VIDEO_CATEGORY[:extensions].include?(extension)
+
+    detected = MimeCheckHelpers.mime_type(path).split(';').first
+    return rejected('UPLOAD_MIME_INVALID', 'File contents do not match the selected format.', file) unless VIDEO_CATEGORY[:mime_types].include?(detected)
+
+    { accepted: true, msg: 'success', category: VIDEO_CATEGORY[:id] }
   end
 
   def self.rejected(code, message, file)

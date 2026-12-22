@@ -68,8 +68,8 @@ class TaskComment < ApplicationRecord
     {
       id: self.id,
       comment: self.comment,
-      has_attachment: ["audio", "image", "pdf", "document"].include?(self.content_type),
-      attachment_file_name: ["audio", "image", "pdf", "document"].include?(self.content_type) ? attachment_file_name : nil,
+      has_attachment: ["audio", "video", "image", "pdf", "document"].include?(self.content_type),
+      attachment_file_name: ["audio", "video", "image", "pdf", "document"].include?(self.content_type) ? attachment_file_name : nil,
       attachment_mime_type: self.attachment_content_type,
       attachment_byte_size: self.attachment_byte_size,
       type: self.content_type || "text",
@@ -98,6 +98,7 @@ class TaskComment < ApplicationRecord
 
   def comment
     return 'audio comment' if content_type == 'audio'
+    return 'video comment' if content_type == 'video'
     return 'image comment' if content_type == 'image'
     return 'pdf document' if content_type == 'pdf'
     return 'document attachment' if content_type == 'document'
@@ -135,6 +136,12 @@ class TaskComment < ApplicationRecord
       self.attachment_extension = '.wav'
       save
       FileUtils.mv temp.path, attachment_path
+    elsif content_type == 'video'
+      # Kept as recorded: converting would cost server time and could put sound and picture
+      # out of step. MP4 plays everywhere; WebM is used by browsers that can't record MP4.
+      self.attachment_extension = mime_type(file_upload["tempfile"].path).start_with?('video/mp4') ? '.mp4' : '.webm'
+      save
+      FileUtils.mv file_upload["tempfile"].path, attachment_path
     elsif content_type == 'image'
       self.attachment_extension = if mime_type(file_upload["tempfile"].path).starts_with?('image/gif')
                                     '.gif'

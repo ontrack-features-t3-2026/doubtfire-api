@@ -173,7 +173,7 @@ class UnitRole < ApplicationRecord
       .where(task_id: tutorial_task_ids)
       .where("task_comments.user_id = :staff_id",
              staff_id: data[:staff].id)
-      .where(content_type: [:text, :assessment, :audio, :image, :pdf, :discussion, :extension, :discussed_in_class])
+      .where(content_type: [:text, :assessment, :audio, :video, :image, :pdf, :discussion, :extension, :discussed_in_class])
       .distinct
 
     data[:total_tasks_discussed] = total_comments

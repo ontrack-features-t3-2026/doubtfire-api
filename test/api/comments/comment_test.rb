@@ -850,4 +850,82 @@ class CommentTest < ActiveSupport::TestCase
 
     td.destroy!
   end
+
+  def test_tutor_post_video_comment
+    project = FactoryBot.create(:project)
+    task_definition = project.unit.task_definitions.first
+    tutor = project.tutor_for(task_definition)
+    url = "/api/projects/#{project.id}/task_def_id/#{task_definition.id}/comments"
+    new_comment = nil
+
+    begin
+      add_auth_header_for(user: tutor)
+      post url, { attachment: upload_file('test_files/video-feedback.webm', 'video/webm'), attachment_kind: 'video' }
+
+      assert_equal 201, last_response.status, last_response.body
+      assert_equal 'video', last_response_body['type']
+      assert last_response_body['has_attachment']
+
+      new_comment = TaskComment.last
+      assert_equal 'video comment', new_comment.comment
+      assert_equal '.webm', new_comment.attachment_extension
+      assert_equal 'video/webm', new_comment.attachment_content_type
+      assert_equal File.size('test_files/video-feedback.webm'), new_comment.attachment_byte_size
+
+      # The student can play it back.
+      add_auth_header_for(user: project.student)
+      get "#{url}/#{new_comment.id}"
+
+      assert_equal 200, last_response.status
+      assert_equal 'video/webm', last_response.media_type
+    ensure
+      new_comment&.destroy
+    end
+  end
+
+  def test_student_cannot_post_video_comment
+    project = FactoryBot.create(:project)
+    task_definition = project.unit.task_definitions.first
+    pre_count = TaskComment.count
+
+    add_auth_header_for(user: project.student)
+    post "/api/projects/#{project.id}/task_def_id/#{task_definition.id}/comments",
+         { attachment: upload_file('test_files/video-feedback.webm', 'video/webm'), attachment_kind: 'video' }
+
+    assert_equal 403, last_response.status
+    assert_equal pre_count, TaskComment.count
+  end
+
+  def test_webm_without_video_kind_is_still_audio
+    project = FactoryBot.create(:project)
+    task_definition = project.unit.task_definitions.first
+    new_comment = nil
+
+    begin
+      add_auth_header_for(user: project.student)
+      post "/api/projects/#{project.id}/task_def_id/#{task_definition.id}/comments",
+           { attachment: upload_file('test_files/video-feedback.webm', 'video/webm') }
+
+      assert_equal 201, last_response.status, last_response.body
+      new_comment = TaskComment.last
+      assert_equal 'audio', new_comment.content_type
+      assert_equal '.wav', new_comment.attachment_extension
+    ensure
+      new_comment&.destroy
+    end
+  end
+
+  def test_video_feedback_must_be_a_small_video
+    pdf = { 'filename' => 'feedback.webm', 'tempfile' => File.open('test_files/submissions/00_question.pdf') }
+    assert_equal 'UPLOAD_MIME_INVALID', CommentAttachmentPolicy.validate_video(pdf)[:code]
+
+    text = { 'filename' => 'feedback.txt', 'tempfile' => File.open('test_files/video-feedback.webm') }
+    assert_equal 'UPLOAD_EXTENSION_NOT_ALLOWED', CommentAttachmentPolicy.validate_video(text)[:code]
+
+    Tempfile.create(['large', '.webm']) do |large|
+      large.truncate(CommentAttachmentPolicy::VIDEO_MAX_BYTES)
+      file = { 'filename' => 'large.webm', 'tempfile' => large }
+      assert_equal 'UPLOAD_TOO_LARGE', CommentAttachmentPolicy.validate_video(file)[:code]
+    end
+  end
 end

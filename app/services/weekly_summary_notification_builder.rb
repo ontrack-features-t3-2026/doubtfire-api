@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class WeeklySummaryNotificationBuilder
-  COMMENT_TYPES = %i[text assessment audio image pdf discussion extension].freeze
+  COMMENT_TYPES = %i[text assessment audio video image pdf discussion extension].freeze
 
   def self.for_student(project, summary_stats, did_revert_to_pass: false)
     week_start = summary_stats.fetch(:week_start)

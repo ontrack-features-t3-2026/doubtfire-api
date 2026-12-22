@@ -162,7 +162,7 @@ class PdfFileDownloadAuthorizationsController < ApplicationController
     return :not_found unless task
 
     comment = task.comments.find_by(id: route[:comment_id])
-    return :not_found unless comment && %w[audio image pdf].include?(comment.content_type)
+    return :not_found unless comment && %w[audio video image pdf].include?(comment.content_type)
 
     SessionTracker.record_assessment_activity(
       action: 'get-comment-attachment',

@@ -945,7 +945,7 @@ class Task < ApplicationRecord
                                   .pick(:created_at)
 
     feedback_comments = comments
-                        .where(content_type: %w[text audio image pdf discussion])
+                        .where(content_type: %w[text audio video image pdf discussion])
                         .where(user_id: unit.staff.select(:user_id))
 
     feedback_comments = feedback_comments.where('created_at >= ?', first_ready_for_feedback_at) if first_ready_for_feedback_at
@@ -955,7 +955,7 @@ class Task < ApplicationRecord
 
   def has_recent_manual_feedback_from_tutor?(tutor)
     comments
-      .where(content_type: %w[text audio image pdf discussion])
+      .where(content_type: %w[text audio video image pdf discussion])
       .where(user: tutor)
       .where('created_at >= ?', 10.minutes.ago)
       .where.not("COALESCE(comment, '') LIKE ?", '**Automated Message:%')
@@ -1294,18 +1294,22 @@ class Task < ApplicationRecord
   end
 
   # TODO: Refactor to attachment comment (with inheritance on model)
-  def add_comment_with_attachment(user, tempfile, reply_to_id = nil)
+  def add_comment_with_attachment(user, tempfile, reply_to_id = nil, video: false)
     ensured_group_submission if group_task? && group
 
     comment = TaskComment.new
     comment.task = self
     comment.user = user
     comment.reply_to_id = reply_to_id
-    validation = FileHelper.accept_file(tempfile, 'comment attachment', 'comment_attachment')
+    validation = if video
+                   CommentAttachmentPolicy.validate_video(tempfile)
+                 else
+                   FileHelper.accept_file(tempfile, 'comment attachment', 'comment_attachment')
+                 end
     raise "Invalid comment attachment: #{validation[:msg]}" unless validation[:accepted]
 
     category = validation[:category]
-    raise "Unsupported comment attachment category: #{category}" unless %w[audio image pdf document].include?(category)
+    raise "Unsupported comment attachment category: #{category}" unless %w[audio video image pdf document].include?(category)
 
     comment.content_type = category
 

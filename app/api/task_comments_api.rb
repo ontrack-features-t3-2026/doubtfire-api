@@ -14,6 +14,7 @@ class TaskCommentsApi < Grape::API
     optional :comment, type: String, desc: 'The comment text to add to the task'
     optional :attachment, type: File, desc: 'Image, sound, PDF or video comment file'
     optional :reply_to_id, type: Integer, desc: 'The comment to which this comment is replying'
+    optional :attachment_kind, type: String, values: %w[video], desc: 'Set to video for staff video feedback'
   end
   post '/projects/:project_id/task_def_id/:task_definition_id/comments' do
     project = Project.find(params[:project_id])
@@ -26,6 +27,12 @@ class TaskCommentsApi < Grape::API
     text_comment = params[:comment]
     attached_file = params[:attachment]
     reply_to_id = params[:reply_to_id]
+    video = params[:attachment_kind] == 'video'
+
+    if video
+      error!({ error: 'Only staff can send video feedback' }, 403) unless authorise?(current_user, project, :assess)
+      error!({ error: 'Video feedback needs a video file' }, 400) if attached_file.blank?
+    end
 
     task = project.task_for_task_definition(task_definition)
     if task.active_overflow_task_claim
@@ -54,12 +61,16 @@ class TaskCommentsApi < Grape::API
       error!({ error: 'Comment text is empty, unable to add new comment' }, 403) if text_comment.blank?
       result = task.add_text_comment(current_user, text_comment, reply_to_id)
     else
-      file_result = FileHelper.accept_file(attached_file, 'comment attachment - TaskComment', 'comment_attachment')
+      file_result = if video
+                      CommentAttachmentPolicy.validate_video(attached_file)
+                    else
+                      FileHelper.accept_file(attached_file, 'comment attachment - TaskComment', 'comment_attachment')
+                    end
       unless file_result[:accepted]
         error!({ error: "File is not an accptable format: #{file_result[:msg]}" }, 403)
       end
 
-      result = task.add_comment_with_attachment(current_user, attached_file, reply_to_id)
+      result = task.add_comment_with_attachment(current_user, attached_file, reply_to_id, video: video)
     end
 
     if result.nil?
@@ -95,7 +106,7 @@ class TaskCommentsApi < Grape::API
 
       comment = task.comments.find(params[:id])
 
-      error!({ error: 'No attachment for this comment.' }, 404) unless %w(audio image pdf document).include? comment.content_type
+      error!({ error: 'No attachment for this comment.' }, 404) unless %w(audio video image pdf document).include? comment.content_type
 
       error!({ error: 'File missing' }, 404) unless File.exist? comment.attachment_path
 

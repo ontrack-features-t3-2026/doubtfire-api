@@ -3,7 +3,7 @@ module Entities
     expose :id
     expose :comment
     expose :has_attachment do |data, options|
-      ["audio", "image", "pdf"].include?(data.content_type)
+      ["audio", "video", "image", "pdf"].include?(data.content_type)
     end
     expose :type do |data, options|
       data.content_type || "text"
