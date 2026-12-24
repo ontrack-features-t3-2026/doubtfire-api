@@ -343,6 +343,20 @@ class UnitsApi < Grape::API
     present unit.tasks_as_hash(tasks), with: Grape::Presenters::Presenter
   end
 
+  desc 'Get how quickly feedback is given in each tutorial of a unit (staff only)'
+  params do
+    optional :assessed_since, type: DateTime, desc: 'Only count feedback given on or after this time'
+  end
+  get '/units/:id/feedback_turnaround' do
+    unit = Unit.find(params[:id])
+
+    unless authorise? current_user, unit, :download_stats
+      error!({ error: 'Not authorised to view feedback turnaround for this unit' }, 403)
+    end
+
+    present unit.feedback_turnaround_by_tutorial(assessed_since: params[:assessed_since]), with: Grape::Presenters::Presenter
+  end
+
   desc 'Download the tasks that should be listed under the task inbox'
   params do
     optional :my_students_only, type: Boolean, desc: 'Show tasks from all tutorials or just the ones you teach'

@@ -2206,6 +2206,68 @@ class Unit < ApplicationRecord
   end
 
 
+  #
+  # Feedback turnaround for each tutorial, for the staff analytics page.
+  #
+  # For each tutorial (and its tutor) this returns:
+  #   - waiting_count: enrolled students' tasks that are ready for feedback now
+  #   - average_waiting_days, longest_waiting_days: how long those tasks have waited so far
+  #   - assessed_count: tasks whose latest submission has been assessed
+  #   - average_turnaround_days: how long those took from submission to assessment
+  #
+  # Days are counted like the inbox and the awaiting feedback CSV: teaching breaks
+  # for the student's campus do not count. A task only keeps its latest submission
+  # and assessment dates, so the turnaround covers each task's most recent feedback.
+  # Pass assessed_since to only count feedback given on or after that time.
+  #
+  def feedback_turnaround_by_tutorial(assessed_since: nil, now: Time.zone.now)
+    tutorial_rows = tasks
+                    .joins(:task_definition)
+                    .joins("LEFT OUTER JOIN (#{tutorial_enrolment_subquery}) as sq ON sq.project_id = projects.id AND (sq.tutorial_stream_id = task_definitions.tutorial_stream_id OR sq.tutorial_stream_id IS NULL)")
+                    .joins('LEFT JOIN tutorials ON tutorials.id = sq.tutorial_id')
+                    .where(projects: { enrolled: true })
+                    .where.not(submission_date: nil)
+                    .order('tasks.id', 'sq.tutorial_id')
+                    .pluck('tasks.id', 'sq.tutorial_id', 'tutorials.abbreviation', 'tutorials.unit_role_id')
+                    .uniq(&:first)
+
+    tasks_by_id = Task
+                  .includes(project: [:campus, { unit: { teaching_period: :breaks } }])
+                  .where(id: tutorial_rows.map(&:first))
+                  .index_by(&:id)
+    tutors_by_role_id = UnitRole.includes(:user).where(id: tutorial_rows.map(&:last).compact.uniq).index_by(&:id)
+    ready_for_feedback_id = TaskStatus.ready_for_feedback.id
+    average = ->(values) { values.empty? ? nil : (values.sum.to_f / values.size).round(1) }
+
+    tutorial_rows
+      .group_by { |row| row[1] }
+      .map do |tutorial_id, rows|
+        tutorial_tasks = rows.map { |row| tasks_by_id[row.first] }.compact
+        waiting = tutorial_tasks.select { |task| task.task_status_id == ready_for_feedback_id }
+        assessed = tutorial_tasks.select do |task|
+          task.task_status_id != ready_for_feedback_id &&
+            task.assessment_date.present? &&
+            task.assessment_date > task.submission_date &&
+            (assessed_since.nil? || task.assessment_date >= assessed_since)
+        end
+        waiting_days = waiting.map { |task| task.days_awaiting_feedback(now) }
+        turnaround_days = assessed.map { |task| task.days_awaiting_feedback(task.assessment_date) }
+        _task_id, _tutorial_id, abbreviation, unit_role_id = rows.first
+
+        {
+          tutorial_id: tutorial_id,
+          tutorial_abbreviation: abbreviation,
+          tutor_name: tutors_by_role_id[unit_role_id]&.user&.name,
+          waiting_count: waiting.count,
+          average_waiting_days: average.call(waiting_days),
+          longest_waiting_days: waiting_days.max || 0,
+          assessed_count: assessed.count,
+          average_turnaround_days: average.call(turnaround_days)
+        }
+      end
+      .sort_by { |row| [row[:tutorial_abbreviation].nil? ? 1 : 0, row[:tutorial_abbreviation].to_s] }
+  end
+
   def days_awaiting_feedback_by_tutorial_csv
     CSV.generate() do |csv|
       # Add headers
