@@ -403,25 +403,19 @@ class Task < ApplicationRecord
     (diff.to_f / 7).ceil
   end
 
-  # Add an extension to the task
+  # Add an extension to the task.
+  #
+  # For a group task the extension also applies to every current member of
+  # the group, so the group shares one deadline. Each member is capped at the
+  # weeks they are allowed, so nobody goes past their own latest due date.
   def grant_extension(by_user, weeks)
     # Only used when extensions are allowed - not if the student manages the dates
     return if unit.allow_flexible_dates
 
-    weeks_to_extend = [weeks, weeks_can_extend].min
-    return false unless weeks_to_extend > 0
+    granted = extend_by(by_user, weeks)
+    extend_other_group_members(by_user, weeks) if granted
 
-    if update(extensions: self.extensions + weeks_to_extend)
-      # Was the task previously assessed as time exceeded? ... with the extension should this change?
-      if self.task_status == TaskStatus.time_exceeded && submitted_before_due?
-        update(task_status: TaskStatus.ready_for_feedback)
-        add_status_comment(by_user, self.task_status)
-      end
-
-      return true
-    else
-      return false
-    end
+    granted
   end
 
   # Applying for a scorm extension will create a scorm extension comment
@@ -2214,5 +2208,33 @@ class Task < ApplicationRecord
   # day anywhere on earth
   def to_same_day_anywhere_on_earth(date)
     DateTime.new(date.year, date.month, date.day, 23, 59, 59, '-12:00')
+  end
+
+  protected
+
+  # Extend this task only, capped at the weeks it is allowed.
+  def extend_by(by_user, weeks)
+    weeks_to_extend = [weeks, weeks_can_extend].min
+    return false unless weeks_to_extend > 0
+    return false unless update(extensions: extensions + weeks_to_extend)
+
+    # Was the task previously assessed as time exceeded? ... with the extension should this change?
+    if task_status == TaskStatus.time_exceeded && submitted_before_due?
+      update(task_status: TaskStatus.ready_for_feedback)
+      add_status_comment(by_user, task_status)
+    end
+
+    true
+  end
+
+  private
+
+  def extend_other_group_members(by_user, weeks)
+    member_group = group if group_task?
+    return if member_group.nil?
+
+    member_group.projects.where.not(id: project_id).find_each do |member|
+      member.task_for_task_definition(task_definition).extend_by(by_user, weeks)
+    end
   end
 end
