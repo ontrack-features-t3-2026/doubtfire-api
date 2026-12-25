@@ -184,7 +184,11 @@ class GroupModelTest < ActiveSupport::TestCase
     assert_equal(0, t2.comments.count, t2.comments.map { |c| c.comment })
     assert_equal duration, t1.extensions
 
-    assert_equal 0, t2.extensions
+    # The extension applies to the whole group, not just the member who asked
+    t2.reload
+    t3.reload
+    assert_equal duration, t2.extensions
+    assert_equal duration, t3.extensions
 
     t2.create_submission_and_trigger_state_change(t2.student, true, nil, 'ready_for_feedback')
 
@@ -193,8 +197,8 @@ class GroupModelTest < ActiveSupport::TestCase
     t3.reload
 
     assert t2.valid?
-    assert_equal 2, t1.extensions
-    assert_equal 0, t2.extensions
+    assert_equal duration, t1.extensions
+    assert_equal duration, t2.extensions
     assert_equal :ready_for_feedback, t1.status
     assert_equal :ready_for_feedback, t2.status
     assert_equal(1, t1.comments.count, t1.comments.map { |c| c.comment })
@@ -212,11 +216,75 @@ class GroupModelTest < ActiveSupport::TestCase
     assert t2.valid?
     assert_equal :complete, t1.status
     assert_equal :complete, t2.status
-    assert_equal 2, t1.extensions
-    assert_equal 0, t2.extensions
+    assert_equal duration, t1.extensions
+    assert_equal duration, t2.extensions
     assert_equal 1, t1.comments.count
     assert_equal 2, t2.comments.count
     assert_equal(0, t3.comments.count, t3.comments.map { |c| c.comment })
+
+    unit.destroy
+  end
+
+  def test_group_extension_is_capped_for_each_member
+    unit = FactoryBot.create :unit
+
+    group_set = GroupSet.create!({ name: 'test_group_extension_cap', unit: unit })
+    group = Group.create!({ group_set: group_set, name: 'test_group_extension_cap', tutorial: unit.tutorials.first })
+
+    group.add_member(unit.active_projects[0])
+    group.add_member(unit.active_projects[1])
+    group.add_member(unit.active_projects[2])
+
+    td = TaskDefinition.create!({
+                                  unit_id: unit.id,
+                                  tutorial_stream: unit.tutorial_streams.first,
+                                  name: 'Group extension cap',
+                                  description: 'test def',
+                                  weighting: 4,
+                                  target_grade: 0,
+                                  start_date: Time.zone.now + 3.days,
+                                  target_date: Time.zone.now + 1.week,
+                                  due_date: Time.zone.now + 3.weeks,
+                                  abbreviation: 'GrpExtCap',
+                                  restrict_status_updates: false,
+                                  upload_requirements: [],
+                                  plagiarism_warn_pct: 0.8,
+                                  is_graded: false,
+                                  max_quality_pts: 0,
+                                  group_set: group_set
+                                })
+
+    p1, p2, p3 = group.projects.to_a
+    tutor = p1.tutor_for(td)
+
+    t1 = p1.task_for_task_definition(td)
+    t2 = p2.task_for_task_definition(td)
+    t3 = p3.task_for_task_definition(td)
+
+    duration = t1.weeks_can_extend
+    assert duration > 1, "test needs at least 2 extendable weeks, got #{duration}"
+
+    # t2 already used some of their allowed weeks
+    assert t2.grant_extension(tutor, 1)
+    t1.reload
+    t3.reload
+    t1.update!(extensions: 0)
+    t3.update!(extensions: 0)
+    t2.reload
+    remaining_for_t2 = t2.weeks_can_extend
+    t2_before = t2.extensions
+
+    assert t1.grant_extension(tutor, duration)
+
+    t1.reload
+    t2.reload
+    t3.reload
+
+    assert_equal duration, t1.extensions
+    assert_equal duration, t3.extensions
+    # t2 only gets what they had left, never past their latest due date
+    assert_equal t2_before + [duration, remaining_for_t2].min, t2.extensions
+    assert_operator t2.weeks_can_extend, :<=, 0
 
     unit.destroy
   end
