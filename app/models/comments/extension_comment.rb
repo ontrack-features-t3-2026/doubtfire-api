@@ -9,7 +9,22 @@ class ExtensionComment < TaskComment
     json[:weeks_requested] = extension_weeks
     json[:extension_response] = extension_response
     json[:task_status] = task.status
+    json[:student_extension_requests] = student_extension_requests if staff?(user)
     json
+  end
+
+  # How many extensions this student has asked for in this unit, and how many
+  # were granted. Staff only: it helps a tutor judge a request, but students
+  # never see it.
+  def student_extension_requests
+    requests = ExtensionComment.joins(:task)
+                               .where(tasks: { project_id: project.id }, user_id: project.user_id)
+
+    { requested: requests.count, granted: requests.where(extension_granted: true).count }
+  end
+
+  def staff?(user)
+    %i[tutor admin auditor].include?(project.user_role(user))
   end
 
   def assessed?

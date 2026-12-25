@@ -346,6 +346,47 @@ class ExtensionTest < ActiveSupport::TestCase
     unit.destroy!
   end
 
+  def test_staff_see_student_extension_request_counts
+    unit = FactoryBot.create(:unit, auto_apply_extension_before_deadline: false, unenrolled_student_count: 0, part_enrolled_student_count: 0, inactive_student_count: 0, tutorials: 1, staff_count: 1, task_count: 0)
+    project = unit.projects.first
+    student = project.student
+    tutor = unit.main_convenor_user
+
+    td = TaskDefinition.create!({
+                                  unit_id: unit.id,
+                                  tutorial_stream: unit.tutorial_streams.first,
+                                  name: 'request count',
+                                  description: 'request count test',
+                                  weighting: 4,
+                                  target_grade: 0,
+                                  start_date: Time.zone.now - 2.weeks,
+                                  target_date: Time.zone.now + 1.week,
+                                  due_date: Time.zone.now + 3.weeks,
+                                  abbreviation: 'REQCOUNT',
+                                  restrict_status_updates: false,
+                                  upload_requirements: [],
+                                  plagiarism_warn_pct: 0.8,
+                                  is_graded: false,
+                                  max_quality_pts: 0
+                                })
+
+    task = project.task_for_task_definition(td)
+
+    first = task.apply_for_extension(student, 'First request', 1)
+    assert_equal({ requested: 1, granted: 0 }, first.serialize(tutor)[:student_extension_requests])
+
+    first.assess_extension(tutor, true)
+    second = task.apply_for_extension(student, 'Second request', 1)
+
+    assert_equal({ requested: 2, granted: 1 }, second.serialize(tutor)[:student_extension_requests])
+
+    # Students never see the counts
+    assert_not second.serialize(student).key?(:student_extension_requests)
+
+    td.destroy!
+    unit.destroy!
+  end
+
   def test_flexible_dates
     unit = FactoryBot.create(:unit, student_count: 1, unenrolled_student_count: 0, part_enrolled_student_count: 0, inactive_student_count: 0, tutorials: 1, staff_count: 1, task_count: 0)
     project = unit.projects.first
