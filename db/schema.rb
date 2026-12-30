@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_05_110000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_30_100000) do
   create_table "activity_types", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
     t.string "name", null: false
     t.string "abbreviation", null: false
@@ -181,6 +181,33 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_05_110000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["unit_id"], name: "index_communication_sets_on_unit_id"
+  end
+
+  create_table "consultation_bookings", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.bigint "consultation_slot_id", null: false
+    t.bigint "project_id", null: false
+    t.bigint "task_id"
+    t.string "note", limit: 200
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["consultation_slot_id", "project_id"], name: "index_consultation_bookings_on_slot_and_project", unique: true
+    t.index ["consultation_slot_id"], name: "index_consultation_bookings_on_consultation_slot_id"
+    t.index ["project_id"], name: "index_consultation_bookings_on_project_id"
+    t.index ["task_id"], name: "index_consultation_bookings_on_task_id"
+  end
+
+  create_table "consultation_slots", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
+    t.bigint "unit_id", null: false
+    t.bigint "tutor_id", null: false
+    t.datetime "starts_at", null: false
+    t.datetime "ends_at", null: false
+    t.integer "capacity", default: 1, null: false
+    t.string "location"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["tutor_id"], name: "index_consultation_slots_on_tutor_id"
+    t.index ["unit_id", "starts_at"], name: "index_consultation_slots_on_unit_id_and_starts_at"
+    t.index ["unit_id"], name: "index_consultation_slots_on_unit_id"
   end
 
   create_table "d2l_assessment_mappings", charset: "utf8mb4", collation: "utf8mb4_general_ci", force: :cascade do |t|
