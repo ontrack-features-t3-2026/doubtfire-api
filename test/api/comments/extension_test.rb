@@ -9,14 +9,17 @@ class ExtensionTest < ActiveSupport::TestCase
     Rails.application
   end
 
-  def test_extension_application
-    unit = FactoryBot.create(:unit)
+  def test_automatic_extension_application
+    unit = FactoryBot.create(
+      :unit, student_count: 1, task_count: 0, tutorials: 1, stream_count: 1,
+             unenrolled_student_count: 0, part_enrolled_student_count: 0, inactive_student_count: 0
+    )
     project = unit.projects.first
     user = project.student
 
     td = TaskDefinition.new({
                               unit_id: unit.id,
-                              tutorial_stream: project.tutorial_enrolments.first.tutorial.tutorial_stream,
+                              tutorial_stream: unit.tutorial_streams.first,
                               name: 'status task change',
                               description: 'status task change test',
                               weighting: 4,
@@ -49,7 +52,7 @@ class ExtensionTest < ActiveSupport::TestCase
     # Request a 2 week extension on the day
     td.due_date = Time.zone.now + 2.weeks
     td.save!
-    data_to_post["weeks_requested"] = '2'
+    data_to_post[:weeks_requested] = '2'
 
     # Add auth_token and username to header
     add_auth_header_for(user: user)
@@ -63,7 +66,7 @@ class ExtensionTest < ActiveSupport::TestCase
     add_auth_header_for(user: user)
 
     # Ask for too long an extension
-    data_to_post["weeks_requested"] = '5'
+    data_to_post[:weeks_requested] = '5'
     post_json "/api/projects/#{project.id}/task_def_id/#{td.id}/request_extension", data_to_post
     response = last_response_body
     assert_equal 403, last_response.status, "Error: Allowed too long of a request to be applied."
@@ -72,7 +75,7 @@ class ExtensionTest < ActiveSupport::TestCase
     add_auth_header_for(user: user)
 
     # Ask for 0 week extension
-    data_to_post["weeks_requested"] = '0'
+    data_to_post[:weeks_requested] = '0'
     post_json "/api/projects/#{project.id}/task_def_id/#{td.id}/request_extension", data_to_post
     response = last_response_body
     assert_equal 403, last_response.status, "Error: Should not allow 0 week extension requests"
@@ -289,8 +292,12 @@ class ExtensionTest < ActiveSupport::TestCase
     task = unit.tasks.last
 
     inbox = unit.tasks_as_hash(unit.tasks_for_task_inbox(tutor))
-    assert_equal 1, inbox.count, inbox.inspect
+    assert_equal 0, inbox.count, 'An extension request must wait until the task has a submission'
 
+    # The unread request becomes actionable once the student has submitted.
+    task.update!(submission_date: Time.current)
+    inbox = unit.tasks_as_hash(unit.tasks_for_task_inbox(tutor))
+    assert_equal 1, inbox.count, inbox.inspect
     assert inbox[0][:has_extensions], inbox.inspect
 
     # Test task explorer

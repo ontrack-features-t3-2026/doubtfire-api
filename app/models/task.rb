@@ -404,23 +404,37 @@ class Task < ApplicationRecord
   end
 
   # Add an extension to the task
-  def grant_extension(by_user, weeks)
+  def grant_extension(by_user, weeks, group_extension: false)
     # Only used when extensions are allowed - not if the student manages the dates
     return if unit.allow_flexible_dates
 
     weeks_to_extend = [weeks, weeks_can_extend].min
     return false unless weeks_to_extend > 0
 
-    if update(extensions: self.extensions + weeks_to_extend)
-      # Was the task previously assessed as time exceeded? ... with the extension should this change?
-      if self.task_status == TaskStatus.time_exceeded && submitted_before_due?
-        update(task_status: TaskStatus.ready_for_feedback)
-        add_status_comment(by_user, self.task_status)
-      end
+    self.class.transaction do
+      if update(extensions: self.extensions + weeks_to_extend)
+        # Was the task previously assessed as time exceeded? ... with the extension should this change?
+        if self.task_status == TaskStatus.time_exceeded && submitted_before_due?
+          update(task_status: TaskStatus.ready_for_feedback)
+          add_status_comment(by_user, self.task_status)
+        end
 
-      return true
-    else
-      return false
+        if !group_extension && group_task? && group.present?
+          group.projects.where.not(id: project_id).order(:id).each do |member|
+            member_task = member.task_for_task_definition(task_definition)
+            additional_weeks = extensions - member_task.extensions
+            next unless additional_weeks.positive? && member_task.can_apply_for_extension?
+
+            unless member_task.grant_extension(by_user, additional_weeks, group_extension: true)
+              raise ActiveRecord::RecordInvalid, member_task
+            end
+          end
+        end
+
+        true
+      else
+        false
+      end
     end
   end
 

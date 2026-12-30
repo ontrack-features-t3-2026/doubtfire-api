@@ -9,7 +9,27 @@ class ExtensionComment < TaskComment
     json[:weeks_requested] = extension_weeks
     json[:extension_response] = extension_response
     json[:task_status] = task.status
+    if user == project.student || %i[tutor convenor admin].include?(project.user_role(user))
+      json[:previous_request_count] = previous_request_count
+      json[:previous_granted_count] = previous_granted_count
+    end
     json
+  end
+
+  def previous_request_count
+    previous_requests.count
+  end
+
+  # How many of those earlier requests staff granted (pending and denied ones are not counted).
+  def previous_granted_count
+    previous_requests.where(extension_granted: true).count
+  end
+
+  # Earlier requests by this student in the same unit, across task definitions.
+  def previous_requests
+    ExtensionComment.joins(:task)
+                    .where(tasks: { project_id: project.id }, user_id: project.user_id)
+                    .where('task_comments.id < ?', id)
   end
 
   def assessed?

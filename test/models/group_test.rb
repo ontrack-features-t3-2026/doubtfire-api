@@ -181,10 +181,10 @@ class GroupModelTest < ActiveSupport::TestCase
     t1.reload
 
     assert_equal 1, t1.comments.count
-    assert_equal(0, t2.comments.count, t2.comments.map { |c| c.comment })
+    assert_equal(0, t2.comments.count, t2.comments.map(&:comment))
     assert_equal duration, t1.extensions
 
-    assert_equal 0, t2.extensions
+    assert_equal duration, t2.reload.extensions
 
     t2.create_submission_and_trigger_state_change(t2.student, true, nil, 'ready_for_feedback')
 
@@ -194,12 +194,12 @@ class GroupModelTest < ActiveSupport::TestCase
 
     assert t2.valid?
     assert_equal 2, t1.extensions
-    assert_equal 0, t2.extensions
+    assert_equal duration, t2.reload.extensions
     assert_equal :ready_for_feedback, t1.status
     assert_equal :ready_for_feedback, t2.status
-    assert_equal(1, t1.comments.count, t1.comments.map { |c| c.comment })
-    assert_equal(1, t2.comments.count, t2.comments.map { |c| c.comment })
-    assert_equal(0, t3.comments.count, t3.comments.map { |c| c.comment })
+    assert_equal(1, t1.comments.count, t1.comments.map(&:comment))
+    assert_equal(1, t2.comments.count, t2.comments.map(&:comment))
+    assert_equal(0, t3.comments.count, t3.comments.map(&:comment))
 
     t2.trigger_transition trigger: 'complete', by_user: tutor
 
@@ -207,16 +207,14 @@ class GroupModelTest < ActiveSupport::TestCase
     t1.reload
     t3.reload
 
-    puts(t3.comments.map { |c| c.comment })
-
     assert t2.valid?
     assert_equal :complete, t1.status
     assert_equal :complete, t2.status
     assert_equal 2, t1.extensions
-    assert_equal 0, t2.extensions
+    assert_equal duration, t2.reload.extensions
     assert_equal 1, t1.comments.count
     assert_equal 2, t2.comments.count
-    assert_equal(0, t3.comments.count, t3.comments.map { |c| c.comment })
+    assert_equal(0, t3.comments.count, t3.comments.map(&:comment))
 
     unit.destroy
   end
