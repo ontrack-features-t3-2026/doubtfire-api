@@ -31,7 +31,8 @@ class Unit < ApplicationRecord
   def self.permissions
     # What can students do with units?
     student_role_permissions = [
-      :get_unit
+      :get_unit,
+      :get_consultation_slots
     ]
     # What can tutors do with units?
     tutor_role_permissions = [
@@ -48,7 +49,9 @@ class Unit < ApplicationRecord
       :download_jplag_report,
       :get_marking_sessions,
       :get_tutor_times,
-      :get_staff_notes
+      :get_staff_notes,
+      :get_consultation_slots,
+      :manage_consultations
     ]
 
     # What can convenors do with units?
@@ -86,7 +89,9 @@ class Unit < ApplicationRecord
       :capture_task_completion_snapshot,
       :manage_unit_content,
       :mannage_communications,
-      :delete_engagement
+      :delete_engagement,
+      :get_consultation_slots,
+      :manage_consultations
     ]
 
     # What can admin do with units?
@@ -124,6 +129,8 @@ class Unit < ApplicationRecord
       :delete_engagement,
       :manage_unit_content,
       :mannage_communications,
+      :get_consultation_slots,
+      :manage_consultations
     ]
 
     # What can auditors do with units?
@@ -185,6 +192,7 @@ class Unit < ApplicationRecord
   has_many :projects, dependent: :destroy, inverse_of: :unit # projects first to remove tasks
   has_many :group_sets, dependent: :destroy, inverse_of: :unit # group sets next to remove groups
   has_many :task_definitions, dependent: :destroy, inverse_of: :unit
+  has_many :consultation_slots, dependent: :destroy
   has_many :tutorials, dependent: :destroy, inverse_of: :unit # tutorials need groups and tasks deleted before it...
   has_many :tutorial_streams, dependent: :destroy, inverse_of: :unit
   has_many :unit_roles, dependent: :destroy, inverse_of: :unit

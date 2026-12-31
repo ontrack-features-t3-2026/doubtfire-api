@@ -110,6 +110,7 @@ class ApiRoot < Grape::API
   mount DiscussionPromptsApi
   mount OverseerStepsApi
   mount MarkingCriteriaApi
+  mount ConsultationsApi
 
   mount Feedback::FeedbackChipApi
 
