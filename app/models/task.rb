@@ -973,9 +973,19 @@ class Task < ApplicationRecord
   # task shares one submission, so annotations made from any of them are shown.
   def current_annotations
     TaskAnnotation.where(task_id: annotation_task_ids)
-                  .for_upload(file_uploaded_at)
+                  .for_upload(submission_uploaded_at)
                   .includes(:user)
                   .order(:page, :y, :id)
+  end
+
+  def submission_uploaded_at
+    return file_uploaded_at if group_submission.nil?
+
+    group_submission.submitter_task&.file_uploaded_at || file_uploaded_at
+  end
+
+  def submission_version
+    submission_uploaded_at&.utc&.iso8601(6)
   end
 
   def annotation_task_ids
@@ -1918,7 +1928,7 @@ class Task < ApplicationRecord
   #
   # The student has uploaded new work...
   #
-  def create_submission_and_trigger_state_change(user, propagate = true, contributions = nil, trigger = 'ready_for_feedback', initial_task = nil)
+  def create_submission_and_trigger_state_change(user, propagate = true, contributions = nil, trigger = 'ready_for_feedback', initial_task = nil, uploaded_at = Time.zone.now)
     if group_task? && propagate
       if contributions.nil? # even distribution
         contribs = group.projects.map { |proj| { project: proj, pct: 100 / group.projects.count, pts: 3 } }
@@ -1926,12 +1936,12 @@ class Task < ApplicationRecord
         contribs = contributions.map { |data| { project: Project.find(data[:project_id]), pct: data[:pct].to_i, pts: data[:pts].to_i } }
       end
       group_submission = group.create_submission self, "#{user.name} has submitted work", contribs
-      group_submission.tasks.each { |t| t.create_submission_and_trigger_state_change(user, false, contributions, trigger, self) }
+      group_submission.tasks.each { |t| t.create_submission_and_trigger_state_change(user, false, contributions, trigger, self, uploaded_at) }
       reload
     else
-      self.file_uploaded_at = Time.zone.now
+      self.file_uploaded_at = uploaded_at
       if self.task_status != TaskStatus.ready_for_feedback || self.submission_date.nil?
-        self.submission_date = Time.zone.now
+        self.submission_date = uploaded_at
       end
 
       # This task is now ready to submit - trigger a transition if not in final state

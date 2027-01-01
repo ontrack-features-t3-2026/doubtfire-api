@@ -30,6 +30,24 @@ class TaskAnnotationsApi < Grape::API
         error!({ error: 'This task is currently being reviewed by another tutor. Please try again later.' }, 403)
       end
     end
+
+    def verify_submission_version!(task, required: false)
+      provided = declared(params, include_missing: false)
+      unless provided.key?(:submission_version)
+        error!({ error: 'The submission version being annotated was not sent' }, 400) if required
+        return
+      end
+
+      return if provided[:submission_version].presence == task.submission_version
+
+      error!(
+        {
+          error: 'A newer submission PDF has been uploaded since you opened this task. ' \
+                 'Reload to view the latest submission.'
+        },
+        409
+      )
+    end
   end
 
   desc 'Get the annotations on the current submission PDF of a task'
@@ -44,13 +62,20 @@ class TaskAnnotationsApi < Grape::API
       error!({ error: 'You cannot read the annotations for this task' }, 403)
     end
 
-    present task.current_annotations, with: Entities::TaskAnnotationEntity, user: current_user
+    {
+      submission_version: task.submission_version,
+      annotations: Entities::TaskAnnotationEntity.represent(
+        task.current_annotations,
+        user: current_user
+      )
+    }
   end
 
   desc 'Add annotations to the current submission PDF of a task'
   params do
     requires :project_id, type: Integer
     requires :task_definition_id, type: Integer
+    optional :submission_version, type: String, desc: 'The submission_version of the PDF the viewer had open'
     requires :annotations, type: Array, desc: 'The annotations to add' do
       requires :kind, type: String, values: TaskAnnotation::KINDS
       requires :page, type: Integer
@@ -69,13 +94,18 @@ class TaskAnnotationsApi < Grape::API
     error!({ error: 'This task has no submission PDF to annotate' }, 400) unless task.has_pdf
     error!({ error: 'No annotations were sent' }, 400) if params[:annotations].empty?
     error!({ error: 'Too many annotations in one save' }, 400) if params[:annotations].length > 200
+    verify_submission_version!(task, required: true)
 
     created = begin
       TaskAnnotation.transaction do
+        task.reload
+        verify_submission_version!(task, required: true)
+        uploaded_at = task.submission_uploaded_at
+
         params[:annotations].map do |attrs|
           task.annotations.create!(
             user: current_user,
-            submission_uploaded_at: task.file_uploaded_at,
+            submission_uploaded_at: uploaded_at,
             kind: attrs[:kind],
             page: attrs[:page],
             x: attrs[:x],
@@ -103,6 +133,7 @@ class TaskAnnotationsApi < Grape::API
     requires :project_id, type: Integer
     requires :task_definition_id, type: Integer
     requires :id, type: Integer
+    optional :submission_version, type: String, desc: 'The submission_version of the PDF the viewer had open'
     optional :comment, type: String
     optional :x, type: Float
     optional :y, type: Float
@@ -113,6 +144,7 @@ class TaskAnnotationsApi < Grape::API
   put '/projects/:project_id/task_def_id/:task_definition_id/annotations/:id' do
     project, task = annotation_task
     authorise_annotation_change!(project, task)
+    verify_submission_version!(task, required: false)
 
     annotation = task.current_annotations.find(params[:id])
     error!({ error: 'You can only change your own annotations' }, 403) unless annotation.editable_by?(current_user)
